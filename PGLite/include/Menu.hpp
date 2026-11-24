@@ -71,7 +71,8 @@ public:
     [[nodiscard]] bool isApplying() const { return m_isApplying; }
 
     /// @brief True while Apply runs on its worker thread and, after it, while the reloads it asked MeshReloadFramework
-    /// for are not done (Runtime::isReloadPending()), which the game's frames run.
+    /// for are not done (Runtime::isReloadPending()), which the game's frames run. The menu can close during that
+    /// wait, but its settings stay disabled until Apply finishes.
     [[nodiscard]] bool isApplyInProgress() const { return m_isApplying || m_isAwaitingReloads; }
 
     /**

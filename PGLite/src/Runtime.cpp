@@ -1409,6 +1409,8 @@ bool Runtime::isReloadPending()
                  example);
     pending.paths.clear();
     pending.bases.clear();
+    // The menu does not say the loaded meshes were reloaded then.
+    m_didCheckLoadedMeshes = false;
     return false;
 }
 
@@ -1514,14 +1516,20 @@ bool Runtime::watchPath(const std::string& path)
         return false;
     }
 
+    const std::scoped_lock lock(m_watchedPathsMutex);
+    std::erase_if(files, [this, framework](const std::string& file) {
+        if (framework->watchFile(file.c_str(), onFileChanged, this))
+            return false;
+
+        Logger::warn("MeshReloadFramework refused to watch {} for PGLite", file);
+        return true;
+    });
+    if (files.empty())
+        return false;
+
     std::string fileList;
     for (const auto& file : files)
         fileList += (fileList.empty() ? "" : ", ") + file;
-
-    const std::scoped_lock lock(m_watchedPathsMutex);
-    for (const auto& file : files)
-        if (!framework->watchFile(file.c_str(), onFileChanged, this))
-            Logger::warn("MeshReloadFramework refused to watch {} for PGLite", file);
 
     // A path watched again can be patched from other files than at its first watch, after an Apply.
     auto& watched = m_watchedPaths[path];

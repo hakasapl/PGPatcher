@@ -452,7 +452,8 @@ bool Menu::initialize()
 
 void Menu::render()
 {
-    // Apply holds until MeshReloadFramework reported the reloads it asked for, which these frames run (endApplyWorker).
+    // Apply holds until MeshReloadFramework reported the reloads it asked for, which these frames run (endApplyWorker),
+    // with the menu open or closed.
     if (m_isAwaitingReloads && !m_runtime->isReloadPending()) {
         m_isAwaitingReloads = false;
         finishApply();
@@ -785,8 +786,10 @@ void Menu::syncModifiers()
 
 void Menu::applyInput(const InputRecord& record)
 {
-    // While Apply runs the menu stays open and takes no input; the cursor still follows the mouse (syncMousePosition).
-    if (isApplyInProgress())
+    // While Apply's worker runs the menu stays open and takes no input; the cursor still follows the mouse
+    // (syncMousePosition). The reload wait that follows lets it close: the game takes input again then, and the menus
+    // that keep MeshReloadFramework from reloading (the pause menu, the map) can be closed.
+    if (m_isApplying)
         return;
 
     if (record.kind == InputRecord::Kind::Hotkey) {
@@ -1187,7 +1190,7 @@ void Menu::draw()
     ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.4F, io.DisplaySize.y * 0.5F), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.3F, io.DisplaySize.y * 0.25F), ImGuiCond_FirstUseEver);
 
-    // No close button while Apply runs; the hotkey and Escape are ignored then too (applyInput).
+    // No close button while Apply's worker runs; the hotkey and Escape are ignored then too (applyInput).
     // The version in the title, as the offline launcher window, and its icon drawn into the title bar over the room
     // leading spaces leave it; the part after ### keeps the window's identity.
     const auto iconSize = ImGui::GetFontSize();
@@ -1197,7 +1200,7 @@ void Menu::draw()
         : 0;
     const auto title = std::format("{}PGLite {}###PGLite", std::string(spaceCount, ' '), PG_FULL_VERSION);
     bool isOpen = true;
-    if (!ImGui::Begin(title.c_str(), isApplyInProgress() ? nullptr : &isOpen, ImGuiWindowFlags_NoCollapse)) {
+    if (!ImGui::Begin(title.c_str(), m_isApplying ? nullptr : &isOpen, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
     }
