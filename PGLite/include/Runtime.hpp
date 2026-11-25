@@ -152,11 +152,26 @@ public:
     [[nodiscard]] bool didCheckLoadedMeshes() const { return m_didCheckLoadedMeshes; }
 
     /**
-     * @brief Whether MeshReloadFramework has yet to report done a reload the last Apply asked it for: the menu holds
-     * the Apply until it reported them all, while the game's frames run its reload passes. Gives up with a warning once
-     * the reports took longer than maxReloadWait. Any thread.
+     * @brief The frames the menu holds an Apply for MeshReloadFramework's done reports at most, counted at the
+     * interface draw of Main::Render, where the framework counts its own frames. More than the longest wait the
+     * framework bounds itself, 3600 frames of retries while the engine is busy with grass. A wait it does not bound (an
+     * open menu that loads its own models, an actor far away that has to come near to build its head) ends the hold
+     * here.
      */
-    [[nodiscard]] bool isReloadPending();
+    static constexpr unsigned maxReloadWaitFrames = 6000;
+
+    /**
+     * @brief Whether MeshReloadFramework has yet to report done a reload the last Apply asked it for: the menu holds
+     * the Apply until it reported them all, while the game's frames run its reload passes. Any thread.
+     */
+    [[nodiscard]] bool isReloadPending() const;
+
+    /**
+     * @brief Gives up on the reloads of the last Apply that MeshReloadFramework has not reported done, with a warning,
+     * so that the Apply ends; the menu calls it once it held the Apply for maxReloadWaitFrames. The menu then does not
+     * say the loaded meshes were reloaded. Any thread.
+     */
+    void abandonPendingReloads();
 
     /// @brief The reloads of the last Apply MeshReloadFramework reported done, and the reloads it was asked for. Any
     /// thread.

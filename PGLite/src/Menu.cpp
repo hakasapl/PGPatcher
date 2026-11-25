@@ -453,10 +453,14 @@ bool Menu::initialize()
 void Menu::render()
 {
     // Apply holds until MeshReloadFramework reported the reloads it asked for, which these frames run (endApplyWorker),
-    // with the menu open or closed.
-    if (m_isAwaitingReloads && !m_runtime->isReloadPending()) {
-        m_isAwaitingReloads = false;
-        finishApply();
+    // with the menu open or closed, for Runtime::maxReloadWaitFrames of them at most.
+    if (m_isAwaitingReloads) {
+        if (m_runtime->isReloadPending() && ++m_reloadWaitFrames >= Runtime::maxReloadWaitFrames)
+            m_runtime->abandonPendingReloads();
+        if (!m_runtime->isReloadPending()) {
+            m_isAwaitingReloads = false;
+            finishApply();
+        }
     }
 
     if (m_didFailInitialization)
@@ -1149,6 +1153,7 @@ void Menu::endApplyWorker()
 
     // The game's frames run again once the progress frames end, and the framework's reload passes run in them.
     if (m_runtime->isReloadPending()) {
+        m_reloadWaitFrames = 0;
         m_isAwaitingReloads = true;
         return;
     }

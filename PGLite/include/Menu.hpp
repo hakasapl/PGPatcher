@@ -308,6 +308,8 @@ private:
     std::atomic<bool> m_isApplyDone { false };
     /// @brief Whether the worker is done and Apply holds for the reloads it asked for, see isApplyInProgress().
     std::atomic<bool> m_isAwaitingReloads { false };
+    /// @brief The frames the reload wait has held the Apply for so far. Render thread.
+    unsigned m_reloadWaitFrames = 0;
     bool m_didApplySucceed = false;
     /// @brief Whether the running Apply enables PGLite.
     bool m_isApplyEnabling = true;

@@ -75,9 +75,6 @@ std::string modelPath(const RE::TESModel& model,
     return pathString(isWeightCounterpart ? Uses::weightCounterpart(path) : path);
 }
 
-/// @brief The longest Apply holds for MeshReloadFramework to report the reloads it asked for done.
-constexpr auto maxReloadWait = std::chrono::seconds(30);
-
 /// @brief The exports of MeshReloadFramework, whose presence turns the hot reload of Apply and the watches on.
 struct MeshReloadFramework {
     MRF_ReloadMeshFn reloadMesh = nullptr;
@@ -1388,30 +1385,33 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
     }
 }
 
-bool Runtime::isReloadPending()
+bool Runtime::isReloadPending() const
+{
+    const std::scoped_lock lock(m_pendingReloadsMutex);
+    return !m_pendingReloads.paths.empty() || !m_pendingReloads.bases.empty();
+}
+
+void Runtime::abandonPendingReloads()
 {
     const std::scoped_lock lock(m_pendingReloadsMutex);
     auto& pending = m_pendingReloads;
     if (pending.paths.empty() && pending.bases.empty())
-        return false;
+        return;
 
-    const auto waited = std::chrono::steady_clock::now() - pending.askedTime;
-    if (waited < maxReloadWait)
-        return true;
-
-    // The framework reports what it gave up on as well, so a report this late is not coming.
+    // The reloads go on: the framework still reloads what it waits for once that is possible, Apply only stops
+    // waiting for the reports.
     const auto example = pending.paths.empty() ? std::format("{:08X}", *pending.bases.begin()) : *pending.paths.begin();
-    Logger::warn("MeshReloadFramework did not report {} of the {} reloads Apply asked for done in {} s, Apply ends "
-                 "without them (one of them: {})",
-                 pending.paths.size() + pending.bases.size(),
-                 pending.askedCount,
-                 std::chrono::duration_cast<std::chrono::seconds>(waited).count(),
-                 example);
+    Logger::warn(
+        "MeshReloadFramework did not report {} of the {} reloads Apply asked for done in {} frames ({} s), "
+        "Apply ends without them (one of them: {})",
+        pending.paths.size() + pending.bases.size(),
+        pending.askedCount,
+        maxReloadWaitFrames,
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - pending.askedTime).count(),
+        example);
     pending.paths.clear();
     pending.bases.clear();
-    // The menu does not say the loaded meshes were reloaded then.
     m_didCheckLoadedMeshes = false;
-    return false;
 }
 
 std::pair<std::size_t,
