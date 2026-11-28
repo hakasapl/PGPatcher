@@ -6,6 +6,7 @@
 - [PGLite] MeshReloadFramework's watches work on the meshes PGLite patches: a watched mesh whose file changes is patched again and reloaded
 - [PGLite] The `pgblock` and `pgallow` console commands are commands of their own now instead of taking over two unused commands of the game, so the game's `help` no longer lists them; `pgblock help` and `pgallow help` print what they do
 - [Common] Removed the "cubemap" and "lock_cubemap" PBR json fields, which went with environment mapping: the PBR shader has no cubemap, so slot 5 is always cleared unless "slot5" sets it
+- [PGLite] Added the `pgedit` console command, an in-game editor for the PBR, complex material and parallax JSON values of a mesh, available with MeshReloadFramework installed: Apply, or Auto update as each value is entered, shows the changes at once, reloading the loaded meshes they apply to, Save to JSON applies them and writes them to the file, and the editor's key (`iEditorKey` in PGLite.ini, F7 by default) shows and hides it. Changes last the session, applied or not
 
 ## [2.4.1] - 2026-11-19
 

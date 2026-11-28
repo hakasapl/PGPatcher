@@ -12,12 +12,15 @@
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -58,6 +61,32 @@ private:
     inline static bool s_printNonExistentPaths = false;
 
 public:
+    /// @brief The extra data of a match of this patcher: its entries by their key in truePBRConfigs(), in the order
+    /// they apply, each with the PBR prefix it matched
+    using EntryData = std::map<size_t, std::tuple<nlohmann::json, std::wstring>>;
+
+    /// @brief The shaders an entry can turn on that exclude each other, in the order an entry prefers them: multilayer,
+    /// glint and fuzz all take the multilayer parallax shader type and its values
+    static constexpr std::array<std::string_view, 3> exclusiveShaders = { "multilayer", "glint", "fuzz" };
+
+    /**
+     * @brief The exclusive shader an entry turns on: multilayer when "multilayer" is true, glint or fuzz when its
+     * object is there, even empty
+     *
+     * @param entry Entry to check
+     * @return The shader's key in exclusiveShaders, empty for none (the default PBR shader type)
+     */
+    [[nodiscard]] static std::string_view exclusiveShader(const nlohmann::json& entry);
+
+    /**
+     * @brief Whether the last of the matching entries decides a key on its own: every entry sets the shader type
+     * (exclusiveShaders) and the hair flag, whether it has the key or not, so the entries before it do not count
+     *
+     * @param key Key of an entry
+     * @return true for multilayer, glint, fuzz and hair
+     */
+    [[nodiscard]] static bool isLastEntryKey(std::string_view key);
+
     /**
      * @brief Get the True PBR Configs
      *
@@ -66,6 +95,76 @@ public:
     static std::map<size_t,
                     nlohmann::json>&
     truePBRConfigs();
+
+    /// @brief Where a loaded entry comes from: its config file, and its position among the entries of that file (the
+    /// array, or "entries" of an object), counting the entries loadStatics() skipped.
+    struct ConfigSource {
+        std::filesystem::path file;
+        size_t index = 0;
+    };
+
+    /**
+     * @brief Get the source of every entry of truePBRConfigs(), by the same key
+     *
+     * @return std::map<size_t, ConfigSource>& Sources, filled by loadStatics()
+     */
+    static auto truePBRConfigSources() -> std::map<size_t,
+                                                   ConfigSource>&;
+
+    /**
+     * @brief Prepares an entry of a config file as loadStatics() keeps it: the defaults of the file fill in the keys it
+     * does not set, "texture" is copied to match_diffuse, "json" names the config, and the path keys get a leading
+     * backslash
+     *
+     * @param entry Entry as the file has it
+     * @param defaults The "default" object of the file, or null for a file that is a plain array
+     * @param config Path of the config file
+     * @param[out] skipReason Why the entry is skipped, for the log
+     * @return The entry, or nothing for an entry loadStatics() skips: one that is not an object, or whose texture,
+     * match, path_contains, nif_filter or rename key holds something other than a string
+     */
+    static std::optional<nlohmann::json> loadedEntry(nlohmann::json entry,
+                                                     const nlohmann::json& defaults,
+                                                     const std::filesystem::path& config,
+                                                     std::string& skipReason);
+
+    /**
+     * @brief Replaces a loaded entry, for an editor that changed the values of the entry in its file. The keys that
+     * select shapes (texture, match_diffuse, match_normal, path_contains, match1 ... match8) must be the ones the entry
+     * had: the lookup tables keep them. Not while a patch runs
+     *
+     * @param sequence Key of the entry in truePBRConfigs()
+     * @param entry The entry as loadedEntry() prepares it
+     * @return false if no entry has the key
+     */
+    static bool replaceEntry(size_t sequence,
+                             nlohmann::json entry);
+
+    /**
+     * @brief The keys in truePBRConfigs() of the entries a match of this patcher applies, in the order it applies them
+     *
+     * @param match Match of shouldApply()
+     * @return The keys, empty for a match without entries (a mesh that is PBR already)
+     */
+    static std::vector<size_t> matchedEntries(const PatcherMatch& match);
+
+    /**
+     * @brief The textures the entries of a match put in the slots that do not exist: while path checks are on
+     * (checksPaths()), shouldApply() drops a match that has any. An entry that deletes the shape needs no textures
+     *
+     * @param oldSlots Slots of the shape, as shouldApply() takes them
+     * @param match Match of shouldApply()
+     * @param lastEntry The match's last entry as an editor changed it, prepared as loadedEntry() does; nullptr for
+     * the entry the match has
+     * @return The missing textures, in slot order
+     */
+    static std::vector<std::wstring> missingTextures(const PGTypes::TextureSet& oldSlots,
+                                                     const PatcherMatch& match,
+                                                     const nlohmann::json* lastEntry = nullptr);
+
+    /// @brief Whether shouldApply() drops a match with a missing texture, see loadOptions(). Defined with the options
+    /// it reads: an inline definition would read the copy of another module.
+    [[nodiscard]] static bool checksPaths();
 
     /**
      * @brief Get the Path Lookup JSONs objects

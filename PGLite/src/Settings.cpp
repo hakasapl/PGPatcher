@@ -98,6 +98,8 @@ Settings::Ini Settings::readIni()
         return ini;
 
     ini.menuKey = static_cast<unsigned>(file.GetLongValue(iniSection, "iMenuKey", static_cast<long>(defaultMenuKey)));
+    ini.editorKey
+        = static_cast<unsigned>(file.GetLongValue(iniSection, "iEditorKey", static_cast<long>(defaultEditorKey)));
     ini.logLevel = Logging::levelFromString(file.GetValue(iniSection, "sLogLevel", "info"));
     ini.shouldExcludeFacegens = file.GetBoolValue(iniSection, "bExcludeFacegens", false);
     ini.shouldDisableDynamicCubemap = file.GetBoolValue(iniSection, "bDisableDynamicCubemap", false);

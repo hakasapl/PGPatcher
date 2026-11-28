@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Editor.hpp"
 #include "Gif.hpp"
 #include "PGModManager.hpp"
 #include "PGParams.hpp"
@@ -49,8 +50,9 @@ public:
 
     /**
      * @brief Queues one input event: the hotkey always unless another plugin turned it off (Runtime::isMenuKeyEnabled),
-     * everything else while the menu is open. The engine dispatches its input events on the main thread, which is not
-     * always the thread that draws, so they are applied to Dear ImGui in render(), on the thread that draws.
+     * the editor's key always with MeshReloadFramework, everything else while the menu is open. The engine dispatches
+     * its input events on the main thread, which is not always the thread that draws, so they are applied to Dear
+     * ImGui in render(), on the thread that draws.
      */
     void handleInput(const RE::InputEvent& event);
 
@@ -62,10 +64,15 @@ public:
      */
     bool requestOpen();
 
-    /// @brief Asks for the menu to close in the next frame; a closed menu stays closed. Any thread.
+    /// @brief Asks for the menu to close in the next frame, the editor with it; a closed menu stays closed. Any thread.
     void requestClose();
 
-    [[nodiscard]] bool isOpen() const { return m_isOpen; }
+    /// @brief Asks for the editor to open on a target in the next frame (pgedit); ignored without MeshReloadFramework.
+    /// Any thread.
+    void requestEdit(Editor::Target target);
+
+    /// @brief Whether the menu's window or the editor shows, which takes the game's input. Any thread.
+    [[nodiscard]] bool isOpen() const { return m_isOpen || m_editor->isShown(); }
 
     /// @brief True while Apply runs on its worker thread; the interface draw keeps presenting progress frames then.
     [[nodiscard]] bool isApplying() const { return m_isApplying; }
@@ -98,7 +105,7 @@ public:
 private:
     /// @brief One queued input event.
     struct InputRecord {
-        enum class Kind : std::uint8_t { Hotkey, Open, Close, MouseButton, MouseWheel, Key, Character };
+        enum class Kind : std::uint8_t { Hotkey, EditorHotkey, Open, Close, MouseButton, MouseWheel, Key, Character };
 
         Kind kind = Kind::Hotkey;
         bool isDown = false;
@@ -134,8 +141,19 @@ private:
     /// @brief Why the menu cannot open now, as the log tells it, or nullptr when it can. Any thread.
     [[nodiscard]] const char* openRefusal() const;
 
+    /// @brief Shows the menu's window.
     void open();
+
+    /// @brief Hides the menu's window and the editor.
     void close();
+
+    /// @brief Shows the editor, on a target pgedit names or on the one it had (the editor's key), and closes the
+    /// console it opens over.
+    void showEditor(std::optional<Editor::Target> target);
+
+    /// @brief Gives the input to the menu as a window of it starts showing: the cursor in the middle, no key or button
+    /// held over from before.
+    void takeInput();
 
     /**
      * @brief One Dear ImGui frame, drawn into the render targets that are bound: the ones the game's interface was
@@ -344,6 +362,11 @@ private:
     std::string m_newTexturePath;
     int m_newTextureType = 0;
     std::string m_applyMessage;
+
+    /// @brief The editor, a window of its own drawn in the menu's frames, and the target pgedit asked for (guarded by
+    /// m_inputMutex).
+    std::unique_ptr<Editor> m_editor;
+    std::optional<Editor::Target> m_pendingEdit;
 };
 
 }

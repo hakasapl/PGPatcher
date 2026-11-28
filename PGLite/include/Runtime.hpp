@@ -6,6 +6,7 @@
 #include "OfflineOutput.hpp"
 #include "PGD3D.hpp"
 #include "PGParams.hpp"
+#include "PGPatcher.hpp"
 #include "PatchStream.hpp"
 #include "Plan.hpp"
 #include "RecordEdits.hpp"
@@ -22,6 +23,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -215,6 +217,59 @@ public:
      */
     BlockListChange setMeshBlocked(const std::filesystem::path& meshPath,
                                    bool isBlocked);
+
+    /// @brief The path a record model loads now, lower case with the meshes\ prefix, spelled as streams are registered.
+    [[nodiscard]] static std::string loadPath(const RE::TESModel& model);
+
+    /// @brief The shapes of a mesh as the editor shows them (shapeMatchesOf()).
+    struct MeshShapes {
+        /// @brief The file of the family the path serves, which the shapes are read from.
+        std::string basePath;
+        /// @brief The patchable shapes, each with the match PGLite gives it in the path's context.
+        std::vector<PGPatcher::ShapeMatch> shapes;
+        /// @brief Why there are none, a translation key; nullptr when there are.
+        const char* reason = nullptr;
+    };
+
+    /**
+     * @brief The patchable shapes of the mesh a registered path serves, each with the shader match the patch gives it
+     * in the context of the path's member (PGPatcher::shapeMatches()): the alternate textures, the single pass material
+     * and the record type of its first use. Any thread; takes the shared pipeline lock.
+     */
+    [[nodiscard]] MeshShapes shapeMatchesOf(const std::string& path);
+
+    /// @brief One edit of what the patchers read, as the editor applies it: a PBR entry or the JSON of a texture.
+    struct Edit {
+        /// @brief What the edit changes; an edit with the key of an earlier one replaces it.
+        std::string key;
+        /// @brief Puts the edit into the patchers' tables and the directory. Runs while no patch runs.
+        std::function<void()> change;
+    };
+
+    /**
+     * @brief Applies edits of what the patchers read (a PBR entry, a complex material JSON, a disabled texture): runs
+     * their changes while no patch runs and makes every family patch again at its next load. The meshes of the paths
+     * are patched here, and MeshReloadFramework reloads them with those bytes, so the reloads do not patch on the main
+     * thread and stall the game's frames.
+     *
+     * The edits last the session: every Apply of the menu reads the files again and runs their changes after it, until
+     * the game restarts. Waits for the patches that run, so not on the thread that draws.
+     *
+     * @return The keys of the edits whose change threw (logged), which are not kept; the others are applied.
+     */
+    std::vector<std::string> applyEdit(std::vector<Edit> edits,
+                                       const std::vector<std::string>& reloadPaths);
+
+    /// @brief The registered paths the loaded game shows (MRF_ForEachLoadedModel), each once; empty without
+    /// MeshReloadFramework. Main thread.
+    [[nodiscard]] std::vector<std::string> loadedRegisteredPaths();
+
+    /// @brief Whether MeshReloadFramework is there to reload what an edit changes. Any thread.
+    [[nodiscard]] static bool canReloadMeshes();
+
+    /// @brief Keeps Apply from replacing the plan and the patchers' tables while the lock lives, for reading them. Any
+    /// thread, and never on a thread that holds it already.
+    [[nodiscard]] std::shared_lock<std::shared_mutex> sharedPipeline() { return std::shared_lock(m_pipelineLock); }
 
     // PatchStream::Provider.
     [[nodiscard]] std::shared_ptr<const std::vector<std::byte>> bytesFor(const std::string& path,
@@ -467,6 +522,9 @@ private:
 
     /// @brief Shared by every patch, exclusive for Apply.
     std::shared_mutex m_pipelineLock;
+    /// @brief The changes of the editor's edits by key, which every Apply runs again (applyEdit()). Guarded by
+    /// m_pipelineLock.
+    std::map<std::string, std::function<void()>> m_edits;
 
     /// @brief What prepareApply() found the loaded game shows, used by the apply() that follows.
     std::optional<std::vector<LoadedModel>> m_loadedModels;
@@ -488,6 +546,12 @@ private:
         /// @brief The reloads asked for, done or not.
         std::size_t askedCount = 0;
         std::chrono::steady_clock::time_point askedTime;
+
+        /// @brief Whether every reload asked for is reported done.
+        [[nodiscard]] bool isEmpty() const { return paths.empty() && bases.empty(); }
+
+        /// @brief The reloads not reported done.
+        [[nodiscard]] std::size_t remainingCount() const { return paths.size() + bases.size(); }
     };
     PendingReloads m_pendingReloads;
     mutable std::mutex m_pendingReloadsMutex;

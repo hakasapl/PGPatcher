@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PGModManager.hpp"
 #include "PGParams.hpp"
 #include "PGPlugin.hpp"
 #include "PatchStream.hpp"
@@ -149,6 +150,12 @@ public:
      * runs, the records keep the edits of the last patch. Any thread.
      */
     void forgetPatch();
+
+    /**
+     * @brief The mod of the family's files when the Conflict Manager has Ignore Meshes set for it, nullptr otherwise:
+     * the patch leaves such a family as it is (DESIGN.md 4.4). Any thread.
+     */
+    [[nodiscard]] std::shared_ptr<PGModManager::Mod> meshesIgnoringMod() const;
 
     [[nodiscard]] State state() const { return m_state; }
 

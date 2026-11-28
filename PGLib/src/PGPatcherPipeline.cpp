@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <stdexcept>
 #include <string>
@@ -218,7 +219,6 @@ bool PGPatcher::processNIFShape(nifly::NifFile* nif,
         // Allowed shaders from result of patchers.
         const auto matches
             = PGPatcher::matches(slots, patchers, isSinglepassMATO, modelRecordType, &patchers, nifShape);
-        std::vector<PatcherUtil::ShaderPatcherMatch> enabledMatches;
 
         // Add matches to mesh shape meta.
         for (const auto& match : matches) {
@@ -255,20 +255,11 @@ bool PGPatcher::processNIFShape(nifly::NifFile* nif,
             }
 
             meshShapeMeta.matches[formKey].push_back(matchMeta);
-
-            if (match.mod) {
-                const std::shared_lock lk(match.mod->mutex);
-                if (!match.mod->isEnabled)
-                    continue;
-            }
-
-            enabledMatches.push_back(match);
         }
 
-        PatcherUtil::ShaderPatcherMatch winningShaderMatch;
         // Get winning match.
-        if (!enabledMatches.empty()) {
-            winningShaderMatch = enabledMatches.at(0);
+        if (auto winner = winningMatch(matches)) {
+            auto winningShaderMatch = std::move(*winner);
 
             // Apply transforms.
             if (applyTransformIfNeeded(winningShaderMatch, patchers))
@@ -317,6 +308,87 @@ bool PGPatcher::processNIFShape(nifly::NifFile* nif,
     PatcherMeshPreStockMarker::finalizeMarker(*nif, *nifShape);
 
     return true;
+}
+
+std::optional<PatcherUtil::ShaderPatcherMatch>
+PGPatcher::winningMatch(const std::vector<PatcherUtil::ShaderPatcherMatch>& matches)
+{
+    // The matches come sorted, so the winner is the first whose mod is enabled (a match of no known mod always is).
+    for (const auto& match : matches) {
+        if (match.mod) {
+            const std::shared_lock lk(match.mod->mutex);
+            if (!match.mod->isEnabled)
+                continue;
+        }
+
+        return match;
+    }
+
+    return std::nullopt;
+}
+
+std::vector<PGPatcher::ShapeMatch>
+PGPatcher::shapeMatches(const std::filesystem::path& nifPath,
+                        nifly::NifFile* nif,
+                        const PGPlugin::MeshUseAttributes& meshUse,
+                        bool isSinglepassMATO,
+                        const PGPlugin::ModelRecordType& modelRecordType,
+                        const std::unordered_map<unsigned,
+                                                 PGTypes::TextureSet>& alternateTextures)
+{
+    if (!nif)
+        throw std::runtime_error("NIF is null");
+
+    // The steps of processNIF() and processNIFShape() up to the winning match, in the same order: the shapes in 3D
+    // index order with their block IDs as loaded, the skin tint rule for alternate textures, PG_IGNORE, the pre
+    // patchers, then the matches.
+    const auto patcherObjects = createNIFPatcherObjects(nifPath, nif, meshUse);
+    const auto shapes = PGNIFUtil::shapesWith3DIdx(nif);
+    std::vector<uint32_t> shapeBlockIDs;
+    shapeBlockIDs.reserve(shapes.size());
+    for (const auto& shape : shapes)
+        shapeBlockIDs.push_back(nif->GetBlockID(shape.first));
+
+    std::vector<ShapeMatch> result;
+    for (size_t shapeIdx = 0; shapeIdx < shapes.size(); shapeIdx++) {
+        auto* const nifShape = shapes.at(shapeIdx).first;
+        if (!nifShape || !PGNIFUtil::isPatchableShape(*nif, *nifShape))
+            continue;
+
+        ShapeMatch shapeMatch;
+        shapeMatch.blockID = shapeBlockIDs.at(shapeIdx);
+        shapeMatch.shapeName = nifShape->name.get();
+        shapeMatch.index3D = shapes.at(shapeIdx).second;
+
+        const auto* const shaderBSSP = dynamic_cast<nifly::BSShaderProperty*>(nif->GetShader(nifShape));
+        const bool isSkinTint
+            = (shaderBSSP != nullptr) && PGNIFUtil::hasShaderFlag(shaderBSSP, nifly::SLSF1_FACEGEN_RGB_TINT);
+        const auto altTex = alternateTextures.find(shapeMatch.index3D);
+        shapeMatch.slots = !isSkinTint && altTex != alternateTextures.end() ? altTex->second
+                                                                            : PGNIFUtil::textureSlots(nif, nifShape);
+
+        if (PGNIFUtil::isUntouchableShape(*nif, *nifShape)) {
+            result.push_back(std::move(shapeMatch));
+            continue;
+        }
+
+        PGNIFUtil::unshareShader(*nif, *nifShape);
+        bool isDeleted = false;
+        for (const auto& prePatcher : patcherObjects.prePatchers) {
+            if (prePatcher->applyPatch(shapeMatch.slots, *nifShape) && nif->GetBlockID(nifShape) == nifly::NIF_NPOS) {
+                isDeleted = true;
+                break;
+            }
+        }
+
+        if (!isDeleted && PGNIFUtil::isShaderPatchableShape(*nif, *nifShape)) {
+            shapeMatch.winner = winningMatch(PGPatcher::matches(
+                shapeMatch.slots, patcherObjects, isSinglepassMATO, modelRecordType, &patcherObjects, nifShape));
+        }
+        result.push_back(std::move(shapeMatch));
+    }
+
+    return result;
 }
 
 uint64_t PGPatcher::digestMatches(const std::vector<PatcherUtil::ShaderPatcherMatch>& matches,

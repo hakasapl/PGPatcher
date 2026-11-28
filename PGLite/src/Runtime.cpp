@@ -134,12 +134,8 @@ const MeshReloadFramework* meshReloadFramework()
 std::string frameworkSpelling(std::string_view path)
 {
     std::string spelled(path);
-    for (auto& ch : spelled)
-        if (ch == '/')
-            ch = '\\';
-        else if (ch >= 'A' && ch <= 'Z')
-            ch = static_cast<char>(ch - 'A' + 'a');
-
+    std::ranges::replace(spelled, '/', '\\');
+    StringUtil::toLowerASCIIFastInPlace(spelled);
     return spelled;
 }
 
@@ -928,9 +924,12 @@ void Runtime::prepareApply()
                 }
             }
         }
-        for (std::size_t index = models.size(); index-- > 0;)
-            if (!isServed.at(index) && registeredSource(models.at(index).path))
-                models.erase(models.begin() + static_cast<std::ptrdiff_t>(index));
+        std::vector<LoadedModel> shownModels;
+        shownModels.reserve(models.size());
+        for (std::size_t index = 0; index < models.size(); index++)
+            if (isServed.at(index) || !registeredSource(models.at(index).path))
+                shownModels.push_back(std::move(models.at(index)));
+        models = std::move(shownModels);
         for (auto& model : models)
             if (model.model && !model.isWeightCounterpart)
                 model.alternateTextures = alternateTextures(*model.model);
@@ -994,6 +993,17 @@ bool Runtime::apply(const PGParams& requestedParams,
             buildEnvironment([this](const char* stage) { m_stage = stage; }, { });
         else
             prepareEnvironment();
+
+        // The environment read the JSON files again; what the editor applied lasts the session.
+        for (const auto& [key, change] : m_edits) {
+            try {
+                change();
+            } catch (const std::exception& e) {
+                Logger::error("The edit of {} is not applied again: {}", key, e.what());
+            }
+        }
+        if (!m_edits.empty())
+            Logger::info("{} edits of the editor applied again", m_edits.size());
 
         m_stage = "pglite.stages.planningMeshes";
         auto plan = std::make_unique<Plan>(++m_planGeneration);
@@ -1066,6 +1076,152 @@ Runtime::BlockListChange Runtime::setMeshBlocked(const std::filesystem::path& me
     m_params.processing.blockList = std::move(blockList);
     return isBlocked ? BlockListChange::Added : BlockListChange::Removed;
 }
+
+std::string Runtime::loadPath(const RE::TESModel& model) { return modelPath(model, false); }
+
+Runtime::MeshShapes Runtime::shapeMatchesOf(const std::string& path)
+{
+    MeshShapes result;
+    const std::shared_lock lock(m_pipelineLock);
+    if (!m_isReady || disableReason()) {
+        result.reason = "pglite.editor.notReady";
+        return result;
+    }
+
+    const auto* const target = m_plan ? m_plan->target(path) : nullptr;
+    if (!target || !target->family || target->family->sources.empty()) {
+        // Blocked by a mesh rule, a record type PGLite leaves alone, a mesh the engine cannot resolve or PGLite
+        // disabled in the menu.
+        result.reason = "pglite.editor.notPatched";
+        return result;
+    }
+
+    const auto& family = *target->family;
+    result.basePath = pathString(family.basePaths.at(target->pathIndex));
+    if (family.meshesIgnoringMod()) {
+        result.reason = "pglite.editor.meshesIgnored";
+        return result;
+    }
+
+    const auto& source = family.sources.at(target->pathIndex);
+    const auto bytes = source ? readOriginal(result.basePath, *source) : nullptr;
+    if (!bytes) {
+        result.reason = "pglite.editor.unreadable";
+        return result;
+    }
+
+    // The patch reads the mesh the same way (PGMeshPermutationTracker), so the block IDs are the file's.
+    auto nif = PGNIFUtil::loadNIFFromBytes(*bytes, false);
+    const auto& member = family.members.at(target->member);
+    result.shapes = PGPatcher::shapeMatches(family.basePaths.at(target->pathIndex),
+                                            &nif,
+                                            member.attributes,
+                                            member.context.isSinglepassMATO,
+                                            member.attributes.recType,
+                                            member.context.alternateTextures);
+    if (result.shapes.empty())
+        result.reason = "pglite.editor.noShapes";
+
+    return result;
+}
+
+std::vector<std::string> Runtime::applyEdit(std::vector<Edit> edits,
+                                            const std::vector<std::string>& reloadPaths)
+{
+    std::vector<std::string> failed;
+    {
+        const std::unique_lock lock(m_pipelineLock);
+        for (auto& edit : edits) {
+            // An edit that throws leaves the others applied and is not run again; what it changed before it threw is
+            // patched again with the rest below.
+            try {
+                edit.change();
+            } catch (const std::exception& e) {
+                Logger::error("The edit of {} could not be applied: {}", edit.key, e.what());
+                failed.push_back(std::move(edit.key));
+                continue;
+            }
+            m_edits.insert_or_assign(std::move(edit.key), std::move(edit.change));
+        }
+
+        // The edit can change the outcome of any patch that used what it changed, so every family patches again.
+        if (m_plan)
+            for (const auto& family : m_plan->families())
+                family->forgetPatch();
+
+        const std::scoped_lock contentLock(m_contentMutex);
+        m_reloadBytes.clear();
+    }
+
+    const auto* const framework = meshReloadFramework();
+    if (!framework)
+        return failed;
+
+    // The reloads load bytes patched here, as the reloads of the menu's Apply do: a reload that patched would do it on
+    // the main thread, 4 to 31 ms a mesh, and the game's frames would stall with the menu's cursor. Patches of the
+    // loads in the game run meanwhile, under the same shared lock.
+    const auto started = std::chrono::steady_clock::now();
+    std::size_t patched = 0;
+    {
+        const std::shared_lock lock(m_pipelineLock);
+        std::mutex patchedMutex;
+        TaskPoolRunner runner;
+        for (const auto& path : reloadPaths) {
+            runner.addTask([this, &path, &patched, &patchedMutex] {
+                const auto source = registeredSource(path);
+                if (!source)
+                    return;
+
+                try {
+                    auto produced = produce(path, *source);
+                    if (!produced.bytes || produced.isOriginal)
+                        return;
+
+                    {
+                        const std::scoped_lock contentLock(m_contentMutex);
+                        m_reloadBytes.insert_or_assign(path, std::move(produced.bytes));
+                    }
+                    const std::scoped_lock patchedLock(patchedMutex);
+                    patched++;
+                } catch (const std::exception& e) {
+                    Logger::warn("{} is patched by its reload: {}", path, e.what());
+                }
+            });
+        }
+        runner.runTasks();
+    }
+
+    for (const auto& path : reloadPaths)
+        std::ignore = framework->reloadMesh(path.c_str());
+    Logger::info(
+        "An edit asked MeshReloadFramework to reload {} meshes, {} of them patched in {} ms",
+        reloadPaths.size(),
+        patched,
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+    return failed;
+}
+
+std::vector<std::string> Runtime::loadedRegisteredPaths()
+{
+    const auto* const framework = meshReloadFramework();
+    if (!framework)
+        return { };
+
+    std::vector<std::string> loaded;
+    framework->forEachLoadedModel(
+        [](const MRF_LoadedModel& model, void* context) {
+            static_cast<std::vector<std::string>*>(context)->emplace_back(model.path);
+        },
+        &loaded);
+
+    std::ranges::sort(loaded);
+    const auto [first, last] = std::ranges::unique(loaded);
+    loaded.erase(first, last);
+    std::erase_if(loaded, [this](const std::string& path) { return !registeredSource(path); });
+    return loaded;
+}
+
+bool Runtime::canReloadMeshes() { return meshReloadFramework() != nullptr; }
 
 std::shared_ptr<const std::vector<std::byte>> Runtime::bytesFor(const std::string& path,
                                                                 SourceStream& source)
@@ -1268,9 +1424,15 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
             }
         };
 
+        // Whether the bytes of a model of the check changed (bit 0).
+        const auto isContentChanged = [&changes](const PathCheck& check) {
+            return std::ranges::any_of(check.models,
+                                       [&changes](std::size_t index) { return (changes.at(index) & 1U) != 0; });
+        };
+
         TaskPoolRunner runner;
         for (auto& check : checks) {
-            runner.addTask([this, &check, &compare, &changes] {
+            runner.addTask([this, &check, &compare, &isContentChanged] {
                 // A path without a stream is the engine's own file, compared once its family's other file was patched.
                 const auto source = registeredSource(check.path);
                 if (!source)
@@ -1288,9 +1450,7 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
                 }
                 // The produce ran the first patch of the family, which set the alternate textures of its records.
                 compare(check);
-                const bool isChanged = std::ranges::any_of(
-                    check.models, [&changes](std::size_t index) { return (changes.at(index) & 1U) != 0; });
-                if (check.isSettled && isChanged && !produced.isOriginal) {
+                if (check.isSettled && isContentChanged(check) && !produced.isOriginal) {
                     const std::scoped_lock lock(m_contentMutex);
                     m_reloadBytes.insert_or_assign(check.path, produced.bytes);
                     m_reloadBytes.insert_or_assign(check.loadPath, produced.bytes);
@@ -1305,10 +1465,6 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
         // A changed path is booked once a load reads it (bytesFor); until then it keeps what its models showed, so the
         // next Apply finds a model the reload did not reach changed again. A member's load path can be a changed
         // group's, so those are known first.
-        const auto isContentChanged = [&changes](const PathCheck& check) {
-            return std::ranges::any_of(check.models,
-                                       [&changes](std::size_t index) { return (changes.at(index) & 1U) != 0; });
-        };
         std::unordered_set<std::string> changedPaths;
         for (const auto& check : checks) {
             if (check.isSettled && isContentChanged(check)) {
@@ -1336,7 +1492,7 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
 
                 // Same bytes under changed alternate textures: the records that changed them reload their references.
                 for (const auto index : check.models)
-                    if ((changes.at(index) & 2U) != 0 && models->at(index).formID)
+                    if ((changes.at(index) & 2U) && models->at(index).formID)
                         retexturedForms.insert(models->at(index).formID);
 
                 const auto content = check.content.value_or(originalServed);
@@ -1354,7 +1510,7 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
             for (const auto& path : changedPaths)
                 m_pendingReloads.paths.insert(frameworkSpelling(path));
             m_pendingReloads.bases.insert(retexturedForms.begin(), retexturedForms.end());
-            m_pendingReloads.askedCount = m_pendingReloads.paths.size() + m_pendingReloads.bases.size();
+            m_pendingReloads.askedCount = m_pendingReloads.remainingCount();
         }
         for (const auto& path : changedPaths) {
             if (!framework->reloadMesh(path.c_str())) {
@@ -1388,14 +1544,14 @@ void Runtime::reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>&
 bool Runtime::isReloadPending() const
 {
     const std::scoped_lock lock(m_pendingReloadsMutex);
-    return !m_pendingReloads.paths.empty() || !m_pendingReloads.bases.empty();
+    return !m_pendingReloads.isEmpty();
 }
 
 void Runtime::abandonPendingReloads()
 {
     const std::scoped_lock lock(m_pendingReloadsMutex);
     auto& pending = m_pendingReloads;
-    if (pending.paths.empty() && pending.bases.empty())
+    if (pending.isEmpty())
         return;
 
     // The reloads go on: the framework still reloads what it waits for once that is possible, Apply only stops
@@ -1404,7 +1560,7 @@ void Runtime::abandonPendingReloads()
     Logger::warn(
         "MeshReloadFramework did not report {} of the {} reloads Apply asked for done in {} frames ({} s), "
         "Apply ends without them (one of them: {})",
-        pending.paths.size() + pending.bases.size(),
+        pending.remainingCount(),
         pending.askedCount,
         maxReloadWaitFrames,
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - pending.askedTime).count(),
@@ -1419,8 +1575,7 @@ std::pair<std::size_t,
 Runtime::reloadProgress() const
 {
     const std::scoped_lock lock(m_pendingReloadsMutex);
-    const auto remaining
-        = std::min(m_pendingReloads.paths.size() + m_pendingReloads.bases.size(), m_pendingReloads.askedCount);
+    const auto remaining = std::min(m_pendingReloads.remainingCount(), m_pendingReloads.askedCount);
     return { m_pendingReloads.askedCount - remaining, m_pendingReloads.askedCount };
 }
 
@@ -1445,7 +1600,7 @@ void Runtime::onReloadDone(const MRF_ReloadDone& done,
     auto& runtime = *static_cast<Runtime*>(context);
     const std::scoped_lock lock(runtime.m_pendingReloadsMutex);
     auto& pending = runtime.m_pendingReloads;
-    if (pending.paths.empty() && pending.bases.empty())
+    if (pending.isEmpty())
         return;
 
     // Every caller's reloads are reported, a watch's and the console's too: Apply's are the ones it booked.
@@ -1455,7 +1610,7 @@ void Runtime::onReloadDone(const MRF_ReloadDone& done,
     for (const auto formID : std::span(done.bases, done.baseCount))
         pending.bases.erase(formID);
 
-    if (pending.paths.empty() && pending.bases.empty()) {
+    if (pending.isEmpty()) {
         Logger::info(
             "MeshReloadFramework reloaded the {} meshes and records Apply asked for, {} ms after the request",
             pending.askedCount,

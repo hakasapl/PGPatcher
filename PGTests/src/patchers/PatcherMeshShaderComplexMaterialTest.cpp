@@ -370,4 +370,29 @@ TEST_F(PatcherMeshShaderComplexMaterialTest,
     }
 }
 
+TEST_F(PatcherMeshShaderComplexMaterialTest,
+       SetMaterialMetaReplacesWhatTheJSONHolds)
+{
+    // The meta cache lives for the process, so this test has a texture of its own.
+    const std::filesystem::path texture = L"textures\\metaedit\\x_m.dds";
+    EXPECT_TRUE(PatcherMeshShaderComplexMaterial::materialMeta(texture).is_null());
+
+    PatcherMeshShaderComplexMaterial::setMaterialMeta(texture,
+                                                      nlohmann::json::parse(R"({"environment_map_scale": 3})"));
+    EXPECT_EQ(PatcherMeshShaderComplexMaterial::materialMeta(texture)["environment_map_scale"], 3);
+
+    // Null puts back what a texture without a JSON has.
+    PatcherMeshShaderComplexMaterial::setMaterialMeta(texture, nullptr);
+    EXPECT_TRUE(PatcherMeshShaderComplexMaterial::materialMeta(texture).is_null());
+
+    // A texture with a JSON gets the values set in place of the file's.
+    const std::filesystem::path stone = L"textures\\a\\stone_m.dds";
+    const auto fromFile = PatcherMeshShaderComplexMaterial::materialMeta(stone);
+    ASSERT_EQ(fromFile["environment_map_scale"], 0.5);
+    auto edited = fromFile;
+    edited["environment_map_scale"] = 2;
+    PatcherMeshShaderComplexMaterial::setMaterialMeta(stone, edited);
+    EXPECT_EQ(PatcherMeshShaderComplexMaterial::materialMeta(stone)["environment_map_scale"], 2);
+    PatcherMeshShaderComplexMaterial::setMaterialMeta(stone, fromFile);
+}
 }

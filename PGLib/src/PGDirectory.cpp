@@ -249,6 +249,7 @@ void PGDirectory::classifyUnconfirmedTextures(const std::unordered_map<std::wstr
                                               const bool& multithreading)
 {
     size_t disabledCount = 0;
+    m_parallaxBSAExcludes = parallaxBSAExcludes;
 
     // Loop through unconfirmed textures to confirm them.
     for (const auto& [texture, property] : m_unconfirmedTextures) {
@@ -291,44 +292,124 @@ void PGDirectory::classifyUnconfirmedTextures(const std::unordered_map<std::wstr
             // Left out like a texture that a manual texture map sets to unknown.
             Logger::debug(L"Ignoring texture disabled by its JSON: {}", texture.wstring());
             disabledCount++;
+            const std::scoped_lock lock(m_disabledTexturesMutex);
+            m_disabledTextures[texture] = { .slot = winningSlot, .type = winningType };
             continue;
         }
 
-        if (winningSlot == PGEnums::TextureSlots::Parallax && isFileInBSA(texture, parallaxBSAExcludes))
-            continue;
-
-        // Extended classification.
-        // Check if CM.
-        if (winningType == PGEnums::TextureType::EnvironmentMask && !isFileInBSA(texture, parallaxBSAExcludes)) {
-            // Reuse the classification of a previous run if the texture did not change.
-            PGTypes::CMClassification cachedClassification;
-            if (PGRunObserver::current().tryGetCachedCMClassification(
-                    texture, fileIdentity(texture), cachedClassification)) {
-                applyCMClassification(texture, winningSlot, cachedClassification);
-                continue;
-            }
-
-            if (multithreading) {
-                m_cmClassificationQueue.queueTask(
-                    [this, texture, winningSlot] { checkIfCMAddToMap(texture, winningSlot); });
-            } else {
-                checkIfCMAddToMap(texture, winningSlot);
-            }
-
-            // Defer adding to texture maps until classification is done.
-            continue;
-        }
-
-        // Add to texture map.
-        if (winningSlot != PGEnums::TextureSlots::Unknown) {
-            // Only add if no unknowns.
-            addToTextureMaps(texture, winningSlot, winningType, { });
-        }
+        mapClassifiedTexture(texture, winningSlot, winningType, multithreading);
     }
 
     // The textures themselves are listed at debug level.
     if (disabledCount)
         Logger::info("Ignored {} textures disabled by their JSON", disabledCount);
+}
+
+void PGDirectory::mapClassifiedTexture(const std::filesystem::path& texture,
+                                       const PGEnums::TextureSlots& winningSlot,
+                                       const PGEnums::TextureType& winningType,
+                                       const bool& multithreading)
+{
+    if (winningSlot == PGEnums::TextureSlots::Parallax && isFileInBSA(texture, m_parallaxBSAExcludes))
+        return;
+
+    // Extended classification.
+    // Check if CM.
+    if (winningType == PGEnums::TextureType::EnvironmentMask && !isFileInBSA(texture, m_parallaxBSAExcludes)) {
+        // Reuse the classification of a previous run if the texture did not change.
+        PGTypes::CMClassification cachedClassification;
+        if (PGRunObserver::current().tryGetCachedCMClassification(
+                texture, fileIdentity(texture), cachedClassification)) {
+            applyCMClassification(texture, winningSlot, cachedClassification);
+            return;
+        }
+
+        if (multithreading) {
+            m_cmClassificationQueue.queueTask(
+                [this, texture, winningSlot] { checkIfCMAddToMap(texture, winningSlot); });
+        } else {
+            checkIfCMAddToMap(texture, winningSlot);
+        }
+
+        // Defer adding to texture maps until classification is done.
+        return;
+    }
+
+    // Add to texture map.
+    if (winningSlot != PGEnums::TextureSlots::Unknown) {
+        // Only add if no unknowns.
+        addToTextureMaps(texture, winningSlot, winningType, { });
+    }
+}
+
+bool PGDirectory::setTextureDisabled(const std::filesystem::path& texture,
+                                     bool isDisabled)
+{
+    if (!isDisabled) {
+        DisabledTexture disabled;
+        {
+            const std::scoped_lock lock(m_disabledTexturesMutex);
+            const auto node = m_disabledTextures.extract(texture);
+            if (node.empty())
+                return false;
+
+            disabled = node.mapped();
+        }
+
+        Logger::debug(L"Mapping texture enabled again: {}", texture.wstring());
+        if (disabled.wasMapped)
+            addToTextureMaps(texture, disabled.slot, disabled.type, disabled.attributes);
+        else
+            mapClassifiedTexture(texture, disabled.slot, disabled.type, false);
+        return true;
+    }
+
+    {
+        const std::scoped_lock lock(m_disabledTexturesMutex);
+        if (m_disabledTextures.contains(texture))
+            return false;
+    }
+
+    // The slot it was mapped in: its base in every slot's map is looked at, as the base depends on the slot's suffix.
+    DisabledTexture disabled { .wasMapped = true };
+    {
+        const std::unique_lock lock(m_textureMapsMutex);
+        for (size_t slot = 0; slot < numTextureSlots; slot++) {
+            auto& slotMap = m_textureMaps.at(slot);
+            const auto it = slotMap.find(PGNIFUtil::texBase(texture, static_cast<PGEnums::TextureSlots>(slot)));
+            if (it == slotMap.end())
+                continue;
+
+            if (std::erase_if(it->second,
+                              [&texture](const PGTypes::PGTexture& entry) { return entry.path == texture; })) {
+                disabled.slot = static_cast<PGEnums::TextureSlots>(slot);
+                if (it->second.empty())
+                    slotMap.erase(it);
+            }
+        }
+    }
+    // A texture found in no slot's map was not mapped.
+    if (disabled.slot == PGEnums::TextureSlots::Unknown)
+        return false;
+
+    {
+        const std::unique_lock lock(m_textureTypesMutex);
+        if (const auto node = m_textureTypes.extract(texture); !node.empty()) {
+            disabled.type = node.mapped().type;
+            disabled.attributes = node.mapped().attributes;
+        }
+    }
+
+    Logger::debug(L"Ignoring texture disabled: {}", texture.wstring());
+    const std::scoped_lock lock(m_disabledTexturesMutex);
+    m_disabledTextures[texture] = std::move(disabled);
+    return true;
+}
+
+bool PGDirectory::isTextureDisabled(const std::filesystem::path& texture)
+{
+    const std::scoped_lock lock(m_disabledTexturesMutex);
+    return m_disabledTextures.contains(texture);
 }
 
 bool PGDirectory::isDisabledByJSON(const std::filesystem::path& texture,

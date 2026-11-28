@@ -183,6 +183,19 @@ void Family::forgetPatch()
     m_readFailures = 0;
 }
 
+std::shared_ptr<PGModManager::Mod> Family::meshesIgnoringMod() const
+{
+    if (!PGGlobals::isPGMMSet())
+        return nullptr;
+
+    const auto mod = PGGlobals::pgmm()->modByFileSmart(basePaths.front());
+    if (!mod)
+        return nullptr;
+
+    const std::shared_lock modLock(mod->mutex);
+    return mod->areMeshesIgnored ? mod : nullptr;
+}
+
 std::shared_ptr<const std::vector<std::byte>> Family::serve(std::size_t member,
                                                             std::size_t pathIndex,
                                                             TextureSetFactory& textureSets,
@@ -219,16 +232,10 @@ void Family::patch(std::size_t wantedMember,
 {
     // Mod-level "meshes ignored" is a per-path rule that needs the mod manager, so it is applied here (DESIGN.md 4.4).
     // Facegen heads are no exception: offline, PGPatcher::patchNIF checks the mod before anything else.
-    if (PGGlobals::isPGMMSet()) {
-        const auto mod = PGGlobals::pgmm()->modByFileSmart(basePaths.front());
-        if (mod) {
-            const std::shared_lock modLock(mod->mutex);
-            if (mod->areMeshesIgnored) {
-                Logger::trace(L"Skipping NIF patching for mod with ignored meshes: {}", mod->name);
-                m_state = State::IgnoredByMod;
-                return;
-            }
-        }
+    if (const auto mod = meshesIgnoringMod()) {
+        Logger::trace(L"Skipping NIF patching for mod with ignored meshes: {}", mod->name);
+        m_state = State::IgnoredByMod;
+        return;
     }
 
     std::vector<std::vector<MemberOutput>> outputs(basePaths.size());

@@ -497,22 +497,31 @@ RE::TESModel* Uses::referenceModel(RE::TESObjectREFR& reference)
         return swap->modelSwap;
 
     auto* const base = reference.GetBaseObject();
-    if (!base || base->Is(RE::FormType::NPC))
+    if (!base)
         return nullptr;
 
-    if (auto* const model = base->As<RE::TESModel>())
+    // An armor's female world model when a female NPC owns the reference.
+    const auto* const owner = reference.GetOwner();
+    const auto* const npc = owner ? owner->As<RE::TESNPC>() : nullptr;
+    return baseModel(*base, npc != nullptr && npc->IsFemale());
+}
+
+RE::TESModel* Uses::baseModel(RE::TESForm& base,
+                              bool isFemale)
+{
+    if (base.Is(RE::FormType::NPC))
+        return nullptr;
+
+    if (auto* const model = base.As<RE::TESModel>())
         return model;
 
-    auto* const biped = base->As<RE::TESBipedModelForm>();
+    auto* const biped = base.As<RE::TESBipedModelForm>();
     if (!biped)
         return nullptr;
 
-    // The male world model unless a female NPC owns the reference and the armor has a female one (1.7.99
-    // sub_1401DF750).
-    const auto* const owner = reference.GetOwner();
-    const auto* const npc = owner ? owner->As<RE::TESNPC>() : nullptr;
+    // The male world model unless the female one is asked for and the armor has one (1.7.99 sub_1401DF750).
     auto& femaleModel = biped->worldModels[RE::TESBipedModelForm::Sexes::kFemale];
-    if (npc && npc->IsFemale() && !femaleModel.model.empty())
+    if (isFemale && !femaleModel.model.empty())
         return &femaleModel;
 
     return &biped->worldModels[RE::TESBipedModelForm::Sexes::kMale];
