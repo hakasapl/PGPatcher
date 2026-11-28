@@ -4,6 +4,8 @@
 
 - [PGLite] With MeshReloadFramework installed, Apply reloads in place only the loaded meshes it changed, so a cell or save reload is no longer needed to see the new settings, and finishes once they are reloaded
 - [PGLite] MeshReloadFramework's watches work on the meshes PGLite patches: a watched mesh whose file changes is patched again and reloaded
+- [PGLite] The `pgblock` and `pgallow` console commands are commands of their own now instead of taking over two unused commands of the game, so the game's `help` no longer lists them; `pgblock help` and `pgallow help` print what they do
+- [Common] Removed the "cubemap" and "lock_cubemap" PBR json fields, which went with environment mapping: the PBR shader has no cubemap, so slot 5 is always cleared unless "slot5" sets it
 
 ## [2.4.1] - 2026-11-19
 
