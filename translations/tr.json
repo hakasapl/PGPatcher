@@ -110,11 +110,21 @@
         "tooltip": "Normal dokusuyla eşleşen doku setlerine flow map ekler"
       }
     },
+    "globalPatchers": {
+      "title": "Genel Yamalar",
+      "recalculateBounds": {
+        "label": "Sınırları Tekrar Hesapla",
+        "tooltip": "PG'nin çıktısı olarak verdiği ağların sınırlayıcı küresini, bu küre hatalı olduğunda yeniden hesaplar. Ayrıca, ağları çıktılanmamış olsa bile, bu ağları kullanan ağaç ve çim kayıtlarının OBND değerlerini de yeniden hesaplar. TexGen, LOD billboardları alacak ağaç ve çimleri seçmek için OBND değerini okur. Eklenti kayıtlarını düzenler."
+      }
+    },
     "buttons": {
       "restoreDefaults": "Varsayılanlara Sıfırla",
       "loadConfig": "Yapılandırma Yükle",
       "saveConfig": "Yapılandırma Kaydet",
-      "startPatching": "Yamalamayı Başlat"
+      "startPatching": "Yamalamayı Başlat",
+      "startPatchingTooltip": "Çıktıyı sıfırdan oluştur (çıktı konumundaki önceki tüm çıktılar silinir)",
+      "updateOutput": "Çıktıyı Güncelle",
+      "updateOutputTooltip": "Çıktı konumundaki önceki çıktıyı güncelle: Yalnızca söz konusu çıktının oluşturulmasından bu yana girişleri değişen ağlar yeniden yamalanır. Bu seçenek, çıktı konumunda önceki bir çıktı bulunuyorsa ve zip çıktısı devre dışı bırakılmışsa kullanılabilir."
     },
     "processing": {
       "title": "İşleme",
@@ -138,6 +148,14 @@
       "traceLogging": {
         "label": "İzleme Günlüğünü Etkinleştir",
         "tooltip": "Çıktı günlüğünde izleme kaydını etkinleştirir (çok ayrıntılı)"
+      },
+      "patchShapeData": {
+        "label": "BodySlide ShapeData Yaması",
+        "tooltip": "Buna yalnızca Outfit Studio'da yamalı şekilleri görselleştirmek istiyorsan ihtiyacın var, aksi takdirde oyun oynarken gerekli değildir"
+      },
+      "generateDynDOLOD": {
+        "label": "Yalnızca DynDOLOD Dosyaları Oluştur (PGLite Kullanıcıları İçin)",
+        "tooltip": "DynDOLOD oluşturma işlemi için gerekli dosyaları oluştur (Yalnızca PBR kullanıcıları için gereklidir)"
       }
     },
     "browse": {
@@ -152,6 +170,24 @@
     "confirmRestoreDefaults": {
       "title": "Varsayılanlara Sıfırlamayı Onayla",
       "message": "Varsayılan ayarları geri yüklemek istediğinizden emin misiniz? Bu işlem geri alınamaz."
+    },
+    "validation": {
+      "gameLocationRequired": "Oyun Konumu gereklidir",
+      "gameLocationInvalid": "Oyun Konumu geçerli değil. Oyun türünün ve konumunun doğru olduğunu kontrol et.",
+      "mo2RelativeGamePath": "MO2'den göreceli oyun yolu belirlenemedi. PGPatcher'ı MO2'den başlattığından emin ol",
+      "mo2InstanceRequired": "MO2'nin Konumu gereklidir",
+      "mo2InstanceMissing": "MO2'nin Konumu mevcut değil",
+      "mo2InstanceInvalid": "MO2'nin Konumu geçerli değil. Dizin içinde modorganizer.ini dosyasının mevcut olup olmadığını kontrol et.",
+      "outputLocationRequired": "Çıktı Konumu gereklidir",
+      "parallaxToCMRequiresPatchers": "Parallax'ı Complex Material'a yükseltmek için hem Complex Material hem de Parallax shader yaması gereklidir",
+      "meshAllowListEmptyEntry": "Mesh İzin Listesi'nde boş girdi var",
+      "meshAllowListDuplicate": "Mesh İzin Listesi'nde tekrarlanan girdi: %s",
+      "meshBlockListEmptyEntry": "Mesh Engelleme Listesi'nde boş girdi",
+      "meshBlockListDuplicate": "Mesh Engelleme Listesi'nde tekrarlanan girdi: %s",
+      "textureRulesEmptyKey": "Doku Kuralları'nda boş tuş",
+      "textureRulesDuplicate": "Doku Kuralları'nda tekrarlanan girdi: %s",
+      "vanillaBSAListEmptyEntry": "Vanilla BSA Listesi'nde boş girdi",
+      "vanillaBSAListDuplicate": "Vanilla BSA Listesi'nde tekrarlanan girdi: %s"
     }
   },
   "dialogs": {
@@ -192,6 +228,7 @@
       "readingNifs": "NIF'ler okunuyor",
       "classifyingTextures": "Dokular sınıflandırılıyor",
       "patchingMeshes": "Mesh'ler yamalanıyor",
+      "evaluatingPreviousOutput": "Önceki çıktıların değerlendirilmesi",
       "processingNifs": "NIF'ler işleniyor",
       "patchingTextures": "Dokular yamalanıyor",
       "processingTextures": "Dokular işleniyor",
@@ -200,6 +237,7 @@
       "savingPlugins": "Eklentiler kaydediliyor",
       "deployingAssets": "Varlıklar dağıtılıyor",
       "savingDiffJson": "Diff Json kaydediliyor",
+      "savingUpdateCache": "Güncelleme Önbelleğini Kaydet",
       "creatingZipArchive": "Zip Arşivi oluşturuluyor"
     }
   },
@@ -370,6 +408,107 @@
       "moveToBottom": "En Alta Taşı",
       "patchMeshes": "Mesh'leri Yamala",
       "ignoreMeshes": "Mesh'leri Yoksay"
+    }
+  },
+  "pglite": {
+    "tabs": {
+      "status": "Durum",
+      "patchers": "Yamalar",
+      "meshRules": "Mesh Kuralları",
+      "messages": "Mesajlar"
+    },
+    "status": {
+      "applying": "Uygulanıyor, oyun duraklatıldı: %s (%.1f s)",
+      "applyingShort": "Ayarlar uygulanıyor.",
+      "working": "çalışıyor",
+      "waitingForData": "Oyun verileri bekleniyor.",
+      "initializing": "Yükleniyor, mevcut aşama: %s.",
+      "initializingDefault": "doku eşlemeleri ve mod listesi oluşturuluyor",
+      "disabled": "Devre dışı..",
+      "active": "Etkin.",
+      "enable": "PGLite'ı etkinleştir",
+      "disable": "PGLite'ı devre dışı bırak",
+      "uses": "Kayıt modeli kullanımları: %zu, %zu farklı mesh'e isim veriliyor",
+      "families": "Mesh grupları: %zu planlandı (bunların arasında %zu facegen kafası), şimdiye kadar %zu yamalandı",
+      "variants": "Tür yolları: %zu",
+      "streams": "Kayıtlı veri akışları: %zu",
+      "textureSets": "Oluşturulan doku seti kayıtları: %zu",
+      "textures": "Oluşturulan dokular: %zu önbellekten, %zu bu oturumda oluşturuldu, %zu başarısız",
+      "mo2Instance": "Mod Organizer 2 örneği: %s",
+      "offlineOutput": "Çevrimdışı PGPatcher çıktısı: etkin, %zu kayıt modeli orijinaline geri yüklendi, %zu başka bir eklentinin değerini korudu, %zu kopya orijinaline eşleştirildi",
+      "shaderFramework": "Gölgelendirici işlemi: %s",
+      "frameworkCommunityShaders": "Community Shaders",
+      "frameworkENB": "ENB",
+      "frameworkBoth": "Community Shaders ve ENB",
+      "frameworkNone": "yok",
+      "loading": "PGLite yükleniyor: %s",
+      "loadingProgress": "PGLite yükleniyor: %s (%zu / %zu)",
+      "starting": "başlıyor",
+      "welcome": "PGLite'a hoş geldin. Menüyü açmak ve mod yöneticini çakışma yöneticisi sekmesinden ayarlamak için %s tuşuna bas"
+    },
+    "apply": {
+      "applied": "%.1f saniye içinde uygulandı. Bundan sonra yüklenen meshler yeni ayarları kullanacak",
+      "disabled": "PGLite şu anda devre dışı",
+      "failed": "Uygulama başarısız oldu, kayıtlara bak.",
+      "loading": "Yükleme ekranı sırasında uygulama kullanılamaz.",
+      "moreProblems": " (ve %zu tane daha, kayıtlara bak)",
+      "settingsNotWritten": "Ayarlar kaydedilemedi, kayıtlara bak.",
+      "modRulesNotWritten": "Mod kuralları kaydedilemedi, kayıtlara bak."
+    },
+    "meshRules": {
+      "allowlist": "Burada herhangi bir kural varsa, yalnızca bu kurallara uyan meshlere yama uygulanacaktır. Mesh'in yolunu \"meshes/armor/helmet.nif\" gibi gir ya da tüm klasörleri/dosyaları izin listesine eklemek için özel karakterleri (* özel karakterdir) kullan.",
+      "blocklist": "Buradaki kurallara uyan hiçbir mesh'e yama uygulanmayacaktır. \"meshes/armor/helmet.nif\" gibi bir mesh yolunu gir ya da tamamı engellemek için klasörleri/dosyaları genel olarak belirtmek üzere özel karakterler kullan (* özel karakterdir)."
+    },
+    "console": {
+      "blockHelp": "Seçili nesnenin mesh'ini PGLite mesh engelleme listesine ekler",
+      "allowHelp": "Seçili nesnenin mesh'ini PGLite mesh engelleme listesinden kaldırır",
+      "noMesh": "Mesh'i olan hiçbir nesne seçili değil. Konsol açıkken bir nesneye tıkla, ardından komutu tekrar çalıştır.",
+      "blocked": "%s, PGLite mesh engelleme listesine eklendi. Bu değişiklik, PGLite menüsündeki Uygula seçeneğine tıklandıktan sonra ya da bir sonraki oyun başlangıcında etkili olur.",
+      "allowed": "%s, PGLite mesh engelleme listesinden kaldırıldı. Bu değişiklik, PGLite menüsündeki Uygula seçeneğine tıklandıktan sonra ya da bir sonraki oyun başlangıcında etkili olur.",
+      "alreadyBlocked": "%s zaten PGLite mesh engelleme listesinde yer alıyor.",
+      "notBlocked": "%s için PGLite mesh engelleme listesinde ayrı bir kural bulunmuyor.",
+      "notWritten": "PGLite ayarları kaydedilemedi, kayıtlara bak. Engelleme listesinde değişiklik yapılmadı."
+    },
+    "textureRules": {
+      "description": "Otomatik algılama yanlış çıkarsa (çok nadiren olur), bir öğenin doku türünü PGLite'a bildirmek için bunu kullan. Dokunun tam yolunu, örneğin \"textures/armor/helmet.dds\" şeklinde gir ve doku türünü seç. Burada özel karakterler DESTEKLENMEMEKTEDİR. Bir doku, \"bilinmeyen\" olarak ayarlanarak göz ardı edilebilir."
+    },
+    "conflictManager": {
+      "help": "PGLite'ın hangi modları kullanarak hangi yerlerdeki meshleri yamaladığını belirlemek için lütfen modlarını sırala.",
+      "noModManager": "Mod yöneticisi olmadan sıralanacak bir mod listesi olmaz.",
+      "vortex": "Veri klasörünün Vortex dağıtım bildirimi okunuyor.",
+      "notReady": "Mod listesi, PGLite başlatılıp etkinleştirildikten sonra kullanılabilir hale gelir.",
+      "dragHint": "Modları sürükleyerek taşı,; nereye gidecekleri bir çizgiyle gösterilir. Birkaçını seçmek için Ctrl+tıkla ya da Shift+tıkla yap, hepsini seçmek için Ctrl+A tuşlarına bas.",
+      "dragMore": "ve %zu tane daha",
+      "instanceValid": "MO2 Yükleme Konumu geçerli",
+      "applyForList": "Mod listesi, uygulanan ayarlara uygun. Uygulaya tıklayarak bu ayarlarla oluştur.",
+      "notAttributed": "Uygulanan mod yöneticisi açılamadı, bu nedenle modlara özellik atanmadı ve sıralanacak bir liste yok. Konumu düzelt ve Uygulaya tıkla."
+    },
+    "messages": {
+      "count": "Bu oturumda %zu uyarı ve hata var",
+      "clear": "Temizle"
+    },
+    "settings": {
+      "noTranslations": "SKSE\\Plugins\\PGLite\\translations dizininde herhangi bir çeviri dosyası bulunamadı."
+    },
+    "disabled": {
+      "notice": "PGLite, %s nedeniyle devre dışı.",
+      "addressLibraryMissing": "Bu oyun sürümü için Address Library eksik (%s)",
+      "noMessaging": "SKSE mesajlaşma arayüzü kullanılamıyor",
+      "offlineOutput": "Yükleme sırasına, 'Yalnızca DynDOLOD Dosyalarını Oluştur' seçeneği etkinleştirilmeden oluşturulmuş bir çevrimdışı PGPatcher çıktısı eklenmiştir; bu seçeneği etkinleştirerek çıktıyı tekrar oluştur ya da modu devre dışı bırak",
+      "autoParallax": "Aynı materyalleri düzenleyen Auto Parallax yüklü",
+      "noShaderFramework": "ne Community Shaders ne de ENB yüklenmiş. Yama uygulanmış materyallerin bunlardan birine ihtiyacı var",
+      "initializationFailed": "başlatma işlemi başarısız oldu: %s",
+      "backgroundInitializationFailed": "arka plandaki başlatma işlemi başarısız oldu: %s"
+    },
+    "stages": {
+      "restoringRecords": "Kayıtları yenile",
+      "planningMeshes": "Meshleri düzenle",
+      "registeringStreams": "Veri akışlarını kaydet",
+      "loadingClassificationCache": "Sınıflandırma önbelleğini yükle",
+      "readingMeshes": "Meshleri oku",
+      "registeringFacegenStreams": "Facegen akışlarını kaydet",
+      "loadingTruePBRConfigs": "TruePBR yapılandırmalarını yükle",
+      "orderingMods": "Modları sırala"
     }
   }
 }
