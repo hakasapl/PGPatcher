@@ -3,6 +3,7 @@
 #include "pgutil/PGEnums.hpp"
 #include "pgutil/PGTypes.hpp"
 
+#include "Animation.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Object3d.hpp"
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -195,18 +197,21 @@ bool setAlphaProperty(nifly::NifFile& nif,
 bool deleteAlphaProperty(nifly::NifFile& nif,
                          nifly::NiShape& nifShape);
 
-/// @brief Take every controller off the shader of a shape, so nothing drives them any more
+/// @brief Take the controllers a filter picks off the shader of a shape, so nothing drives them any more
 ///
-/// The controller chain of the shader is cleared and the links of animation sequences to its controllers are erased.
-/// A controller no other block references loses its target too. The blocks stay in the file without a reference: nifly
-/// walks every block for each block it deletes, which makes deleting them slow on big animated meshes, and the game
-/// loads such blocks but never updates a controller nothing drives.
+/// The picked controllers leave the controller chain of the shader, which links the others in their order, and the
+/// links of animation sequences to them are erased. A picked controller no other block references loses its target too.
+/// The blocks stay in the file without a reference: nifly walks every block for each block it deletes, which makes
+/// deleting them slow on big animated meshes, and the game loads such blocks but never updates a controller nothing
+/// drives.
 ///
 /// @param nif the NIF
 /// @param nifShape the shape
-/// @return true if the shader had a controller
+/// @param shouldUnlink picks the controllers to take off
+/// @return true if a controller was taken off
 bool unlinkShaderControllers(nifly::NifFile& nif,
-                             nifly::NiShape& nifShape);
+                             nifly::NiShape& nifShape,
+                             const std::function<bool(const nifly::NiTimeController&)>& shouldUnlink);
 
 /// @brief Set the texture of one slot of a shape, wide string variant (the path must be ASCII)
 ///
