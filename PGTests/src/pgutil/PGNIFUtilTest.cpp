@@ -693,13 +693,14 @@ TEST(PGNIFUtilTest,
     constexpr uint32_t emissiveMultiple = 11;
     constexpr uint32_t alpha = 12;
     constexpr uint32_t specularColor = 0;
+    const auto unlinkAll = [](const nifly::NiTimeController&) { return true; };
 
     NIFBuilder builder;
     auto& nif = builder.nif();
     auto& header = nif.GetHeader();
     auto* puddle = builder.addShape("Puddle", stoneTextures(), nifly::BSLSP_ENVMAP);
     const auto* const shader = builder.lightingShader(puddle);
-    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *puddle)); // no controllers
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, unlinkAll)); // no controllers
 
     // The chain of a vanilla puddle, with an alpha test controller on its alpha property, and a second shape whose
     // shader is animated by the same sequence.
@@ -734,7 +735,7 @@ TEST(PGNIFUtilTest,
     nif.GetRootNode()->controllerRef.index = header.AddBlock(std::move(manager));
 
     const auto blocksWithControllers = header.GetNumBlocks();
-    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *puddle));
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, unlinkAll));
     EXPECT_TRUE(shader->controllerRef.IsEmpty());
     EXPECT_EQ(shader->GetShaderType(), nifly::BSLSP_ENVMAP); // the shader itself is left alone
 
@@ -757,14 +758,14 @@ TEST(PGNIFUtilTest,
     for (const auto& link : sequencePtr->controlledBlocks)
         EXPECT_NE(header.GetBlock<nifly::NiFloatInterpolator>(link.interpolatorRef.index), nullptr);
 
-    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *puddle));
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, unlinkAll));
 
     // A controller that the chain of another shader also starts with, which only a broken file has, keeps its target
     // for that chain.
     auto* sharer = builder.addShape("Sharer", stoneTextures());
     auto* const shared = builder.addShaderFloatController(sharer, emissiveMultiple);
     builder.lightingShader(puddle)->controllerRef.index = nif.GetBlockID(shared);
-    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *puddle));
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, unlinkAll));
     EXPECT_TRUE(shader->controllerRef.IsEmpty());
     EXPECT_EQ(header.GetBlock(builder.lightingShader(sharer)->controllerRef), shared);
     EXPECT_EQ(shared->targetRef.index, sharer->ShaderPropertyRef()->index);
@@ -776,10 +777,10 @@ TEST(PGNIFUtilTest,
     effectController->targetRef.index = effect->ShaderPropertyRef()->index;
     nif.GetShader(effect)->controllerRef.index = header.AddBlock(std::move(effectController));
     auto* shaderless = builder.addShaderlessShape("Shaderless");
-    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *effect));
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *effect, unlinkAll));
     EXPECT_TRUE(nif.GetShader(effect)->controllerRef.IsEmpty());
     EXPECT_TRUE(effectControllerPtr->targetRef.IsEmpty());
-    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *shaderless));
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *shaderless, unlinkAll));
 
     // A broken chain that loops back to a controller, or to itself, ends once every link in it is cleared.
     auto* looped = builder.addShape("Looped", stoneTextures());
@@ -789,14 +790,110 @@ TEST(PGNIFUtilTest,
     auto* selfLooped = builder.addShape("SelfLooped", stoneTextures());
     auto* const selfLoop = builder.addShaderFloatController(selfLooped, alpha);
     selfLoop->nextControllerRef.index = nif.GetBlockID(selfLoop);
-    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *looped));
-    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *selfLooped));
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *looped, unlinkAll));
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *selfLooped, unlinkAll));
     EXPECT_TRUE(builder.lightingShader(looped)->controllerRef.IsEmpty());
     EXPECT_TRUE(builder.lightingShader(selfLooped)->controllerRef.IsEmpty());
     for (const auto* const controller : { loopStart, loopEnd, selfLoop }) {
         EXPECT_TRUE(controller->nextControllerRef.IsEmpty());
         EXPECT_TRUE(controller->targetRef.IsEmpty());
     }
+}
+
+TEST(PGNIFUtilTest,
+     UnlinkShaderControllersKeepsTheControllersTheFilterLeaves)
+{
+    constexpr uint32_t envMapScale = 8;
+    constexpr uint32_t emissiveMultiple = 11;
+    constexpr uint32_t alpha = 12;
+    constexpr uint32_t specularColor = 0;
+    const auto isEnvMapScale = [](const nifly::NiTimeController& controller) {
+        const auto* const floatController
+            = dynamic_cast<const nifly::BSLightingShaderPropertyFloatController*>(&controller);
+        return floatController != nullptr && floatController->typeOfControlledVariable == envMapScale;
+    };
+
+    NIFBuilder builder;
+    auto& nif = builder.nif();
+    auto& header = nif.GetHeader();
+    const auto chain = [&header](const nifly::NiShader& shader) {
+        std::vector<nifly::NiTimeController*> controllers;
+        for (auto* controller = header.GetBlock(shader.controllerRef); controller;
+             controller = header.GetBlock(controller->nextControllerRef))
+            controllers.push_back(controller);
+        return controllers;
+    };
+
+    // A chain without a controller the filter picks stays as it was.
+    auto* glow = builder.addShape("Glow", stoneTextures(), nifly::BSLSP_GLOWMAP);
+    const std::vector<nifly::NiTimeController*> glowControllers {
+        builder.addShaderFloatController(glow, emissiveMultiple),
+        builder.addShaderColorController(glow, specularColor),
+    };
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *glow, isEnvMapScale));
+    EXPECT_EQ(chain(*builder.lightingShader(glow)), glowControllers);
+
+    // Picked controllers at the start, in the middle and at the end of the chain go, and the others are linked again in
+    // their order with their targets. An animation sequence keeps its links to the controllers that stay.
+    auto* puddle = builder.addShape("Puddle", stoneTextures(), nifly::BSLSP_ENVMAP);
+    auto* const shader = builder.lightingShader(puddle);
+    auto* const firstEnvMap = builder.addShaderFloatController(puddle, envMapScale);
+    auto* const emissive = builder.addShaderFloatController(puddle, emissiveMultiple);
+    auto* const middleEnvMap = builder.addShaderFloatController(puddle, envMapScale);
+    auto* const color = builder.addShaderColorController(puddle, specularColor);
+    auto* const fade = builder.addShaderFloatController(puddle, alpha);
+    auto* const lastEnvMap = builder.addShaderFloatController(puddle, envMapScale);
+    const std::vector<nifly::NiTimeController*> envMaps { firstEnvMap, middleEnvMap, lastEnvMap };
+    const std::vector<nifly::NiTimeController*> kept { emissive, color, fade };
+
+    auto sequence = std::make_unique<nifly::NiControllerSequence>();
+    auto* const sequencePtr = sequence.get();
+    for (auto* const controller : chain(*shader)) {
+        nifly::ControllerLink link;
+        link.controllerRef.index = nif.GetBlockID(controller);
+        link.interpolatorRef.index = addFloatInterpolator(nif);
+        sequence->controlledBlocks.push_back(link);
+    }
+    auto manager = std::make_unique<nifly::NiControllerManager>();
+    manager->controllerSequenceRefs.AddBlockRef(header.AddBlock(std::move(sequence)));
+    manager->targetRef.index = nif.GetBlockID(nif.GetRootNode());
+    nif.GetRootNode()->controllerRef.index = header.AddBlock(std::move(manager));
+
+    const auto blocksWithControllers = header.GetNumBlocks();
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, isEnvMapScale));
+    EXPECT_EQ(header.GetNumBlocks(), blocksWithControllers);
+    EXPECT_EQ(chain(*shader), kept);
+    for (const auto* const controller : kept)
+        EXPECT_EQ(controller->targetRef.index, nif.GetBlockID(shader));
+    for (auto* const controller : envMaps) {
+        EXPECT_TRUE(controller->nextControllerRef.IsEmpty());
+        EXPECT_TRUE(controller->targetRef.IsEmpty());
+        EXPECT_FALSE(header.IsBlockReferenced(nif.GetBlockID(controller)));
+    }
+    ASSERT_EQ(sequencePtr->controlledBlocks.size(), kept.size());
+    for (size_t i = 0; i < kept.size(); i++) {
+        EXPECT_EQ(sequencePtr->controlledBlocks[i].controllerRef.index, nif.GetBlockID(kept[i]));
+        EXPECT_NE(header.GetBlock<nifly::NiFloatInterpolator>(sequencePtr->controlledBlocks[i].interpolatorRef.index),
+                  nullptr);
+    }
+
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *puddle, isEnvMapScale));
+    EXPECT_EQ(chain(*shader), kept);
+
+    // A broken chain that loops back to a controller that stays, or to itself, ends at the first controller seen again.
+    auto* looped = builder.addShape("Looped", stoneTextures());
+    auto* const loopStart = builder.addShaderFloatController(looped, emissiveMultiple);
+    auto* const loopEnvMap = builder.addShaderFloatController(looped, envMapScale);
+    loopEnvMap->nextControllerRef.index = nif.GetBlockID(loopStart);
+    auto* selfLooped = builder.addShape("SelfLooped", stoneTextures());
+    auto* const selfLoop = builder.addShaderFloatController(selfLooped, alpha);
+    selfLoop->nextControllerRef.index = nif.GetBlockID(selfLoop);
+    EXPECT_TRUE(PGNIFUtil::unlinkShaderControllers(nif, *looped, isEnvMapScale));
+    EXPECT_FALSE(PGNIFUtil::unlinkShaderControllers(nif, *selfLooped, isEnvMapScale));
+    EXPECT_EQ(chain(*builder.lightingShader(looped)), std::vector<nifly::NiTimeController*> { loopStart });
+    EXPECT_TRUE(loopEnvMap->nextControllerRef.IsEmpty());
+    EXPECT_TRUE(loopEnvMap->targetRef.IsEmpty());
+    EXPECT_EQ(chain(*builder.lightingShader(selfLooped)), std::vector<nifly::NiTimeController*> { selfLoop });
 }
 
 TEST(PGNIFUtilTest,
