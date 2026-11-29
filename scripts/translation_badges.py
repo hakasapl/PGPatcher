@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Track how far each translation has fallen behind the reference language.
 
-``PGPatcher/translations/en.json`` is the benchmark: every other file in that
+``translations/en.json`` is the benchmark: every other file in that
 folder is expected to define the same keys. This script flattens each file,
 diffs its key set against the benchmark and writes:
 
@@ -25,14 +25,14 @@ from pathlib import Path
 from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TRANSLATIONS_DIR = REPO_ROOT / "PGPatcher" / "translations"
+TRANSLATIONS_DIR = REPO_ROOT / "translations"
 BADGE_DIR = REPO_ROOT / ".github" / "badges" / "translations"
 README = REPO_ROOT / "README.md"
 
 REFERENCE = "en"
 BADGE_RAW_URL = "https://raw.githubusercontent.com/hakasapl/PGPatcher/main/.github/badges/translations"
 REPORT_LINK = "https://github.com/hakasapl/PGPatcher/blob/main/.github/badges/translations"
-TRANSLATIONS_LINK = "https://github.com/hakasapl/PGPatcher/blob/main/PGPatcher/translations"
+TRANSLATIONS_LINK = "https://github.com/hakasapl/PGPatcher/blob/main/translations"
 
 MARKER_START = "<!-- translations:start -->"
 MARKER_END = "<!-- translations:end -->"

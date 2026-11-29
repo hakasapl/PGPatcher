@@ -5,14 +5,14 @@ on:
     branches:
       - main
     paths:
-      - "PGPatcher/translations/**"
+      - "translations/**"
       - "scripts/translation_badges.py"
       - ".github/workflows/translations.yml"
   push:
     branches:
       - main
     paths:
-      - "PGPatcher/translations/**"
+      - "translations/**"
       - "scripts/translation_badges.py"
       - ".github/workflows/translations.yml"
 

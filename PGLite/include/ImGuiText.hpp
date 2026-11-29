@@ -13,7 +13,7 @@
 /// placeholders filled in, and Dear ImGui's text calls for a string drawn as it is.
 namespace PGLite::ImGuiText {
 
-/// @brief A string of the translation files (PGPatcher/translations), which both programs share.
+/// @brief A string of the translation files (translations at the repository root), which both programs share.
 inline std::string tr(const char* key) { return PGTranslation::tr(key); }
 
 /// @brief A translated string with its one %s replaced by the argument.
