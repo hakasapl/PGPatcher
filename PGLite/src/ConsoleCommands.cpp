@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -111,15 +113,40 @@ const RE::TESModel* editedModel(RE::TESForm& form)
     return Uses::baseModel(form, false);
 }
 
-/// @brief The editor ID of a form, or of a reference's base when the reference has none; empty without one. The game
-/// keeps the editor IDs of most records only with a plugin that loads them (powerofthree's Tweaks).
+/// @brief The editor ID powerofthree's Tweaks keeps for a form the game dropped it of (bLoadEditorIDs): its export
+/// GetFormEditorID, nullptr without the plugin.
+using TweaksEditorIDFn = const char* (*)(std::uint32_t formID);
+
+TweaksEditorIDFn tweaksEditorID()
+{
+    static const auto function = [] {
+        auto* const module = GetModuleHandleW(L"po3_Tweaks.dll");
+        return module ? reinterpret_cast<TweaksEditorIDFn>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                            GetProcAddress(module, "GetFormEditorID"))
+                      : nullptr;
+    }();
+    return function;
+}
+
+/// @brief The editor ID of a form: the game keeps those of a few record types, powerofthree's Tweaks the others when it
+/// loads them. nullptr or empty without one.
+const char* formEditorID(const RE::TESForm& form)
+{
+    if (const auto* const editorID = form.GetFormEditorID(); editorID && *editorID)
+        return editorID;
+
+    const auto function = tweaksEditorID();
+    return function ? function(form.GetFormID()) : nullptr;
+}
+
+/// @brief The editor ID of a form, or of a reference's base when the reference has none; empty without one.
 std::string editorIDOf(RE::TESForm& form)
 {
-    const char* editorID = form.GetFormEditorID();
+    const char* editorID = formEditorID(form);
     if (!editorID || !*editorID) {
         auto* const reference = form.As<RE::TESObjectREFR>();
         const auto* const base = reference ? reference->GetBaseObject() : nullptr;
-        editorID = base ? base->GetFormEditorID() : nullptr;
+        editorID = base ? formEditorID(*base) : nullptr;
     }
 
     return editorID ? std::string(editorID) : std::string();
