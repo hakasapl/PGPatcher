@@ -12,7 +12,7 @@ To help, edit [`ru.json`](https://github.com/hakasapl/PGPatcher/blob/main/PGPatc
 | --- | --- |
 | `pglite.status.reloading` | `Applying, reloading the meshes it changed: %zu of %zu done (%.1f s)` |
 | `pglite.apply.appliedReloaded` | `Applied in %.1f s. The loaded meshes it changed are reloaded` |
-| `pglite.console.editHelp` | `Opens the PGLite editor on the mesh of the selected object, or of the reference or base whose form ID follows: pgedit 0001A2B3. The editor's key (iEditorKey in PGLite.ini, F7 by default) shows and hides it again. Needs MeshReloadFramework.` |
+| `pglite.console.editHelp` | `Opens the PGLite editor on the mesh of the selected object, or of the reference or base whose form ID follows: pgedit 0001A2B3` |
 | `pglite.console.editNotFound` | `%s is not the form ID of a reference or base the game has loaded.` |
 | `pglite.console.editNoMesh` | `No object with a mesh is selected or named. Click an object while the console is open, or give the form ID of a reference or base: pgedit 0001A2B3` |
 | `pglite.console.editNoMenu` | `The PGLite editor is not available: the PGLite menu could not be installed, see the log.` |

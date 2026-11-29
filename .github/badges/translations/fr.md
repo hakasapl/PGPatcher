@@ -64,7 +64,7 @@ To help, edit [`fr.json`](https://github.com/hakasapl/PGPatcher/blob/main/PGPatc
 | `pglite.console.alreadyBlocked` | `%s is already on the PGLite mesh blocklist.` |
 | `pglite.console.notBlocked` | `%s has no rule of its own on the PGLite mesh blocklist.` |
 | `pglite.console.notWritten` | `The PGLite settings could not be written, see the log. The blocklist is unchanged.` |
-| `pglite.console.editHelp` | `Opens the PGLite editor on the mesh of the selected object, or of the reference or base whose form ID follows: pgedit 0001A2B3. The editor's key (iEditorKey in PGLite.ini, F7 by default) shows and hides it again. Needs MeshReloadFramework.` |
+| `pglite.console.editHelp` | `Opens the PGLite editor on the mesh of the selected object, or of the reference or base whose form ID follows: pgedit 0001A2B3` |
 | `pglite.console.editNotFound` | `%s is not the form ID of a reference or base the game has loaded.` |
 | `pglite.console.editNoMesh` | `No object with a mesh is selected or named. Click an object while the console is open, or give the form ID of a reference or base: pgedit 0001A2B3` |
 | `pglite.console.editNoMenu` | `The PGLite editor is not available: the PGLite menu could not be installed, see the log.` |
