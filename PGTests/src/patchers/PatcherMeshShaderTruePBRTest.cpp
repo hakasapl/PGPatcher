@@ -870,4 +870,185 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     EXPECT_EQ(cubemapSlotFor(R"({"texture": "a\\stone", "slot5": "textures\\cubemaps\\x_e.dds"})"),
               L"textures\\cubemaps\\x_e.dds");
 }
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       LoadStaticsRecordsWhereEachEntryComesFrom)
+{
+    // The position among the entries of its file, skipped entries counted, so an editor finds the entry again.
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\skips.json", R"([5, {"texture": "c\\metal"}])");
+    m_pgd->populateFileMap(false, false);
+    PatcherMeshShaderTruePBR::loadStatics(
+        { L"pbrnifpatcher\\a.json", L"pbrnifpatcher\\c.json", L"pbrnifpatcher\\skips.json" }, false);
+
+    const auto& sources = PatcherMeshShaderTruePBR::truePBRConfigSources();
+    ASSERT_EQ(sources.size(), PatcherMeshShaderTruePBR::truePBRConfigs().size());
+    EXPECT_EQ(sources.at(0).file, L"pbrnifpatcher\\a.json");
+    EXPECT_EQ(sources.at(0).index, 0U);
+    EXPECT_EQ(sources.at(6).index, 6U);
+    EXPECT_EQ(sources.at(7).file, L"pbrnifpatcher\\c.json"); // the entries of an object with defaults
+    EXPECT_EQ(sources.at(7).index, 0U);
+    EXPECT_EQ(sources.at(8).index, 1U);
+    EXPECT_EQ(sources.at(9).file, L"pbrnifpatcher\\skips.json");
+    EXPECT_EQ(sources.at(9).index, 1U);
+
+    // Loading again replaces the sources too.
+    PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\extra.json" }, false);
+    ASSERT_EQ(PatcherMeshShaderTruePBR::truePBRConfigSources().size(), 1U);
+    EXPECT_EQ(PatcherMeshShaderTruePBR::truePBRConfigSources().at(0).file, L"pbrnifpatcher\\extra.json");
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       LoadedEntryPreparesAnEntryAsLoadStaticsDoes)
+{
+    std::string skipReason;
+    const auto entry = PatcherMeshShaderTruePBR::loadedEntry(
+        nlohmann::json::parse(R"({"texture": "c\\metal", "rename": "c\\steel", "specular_level": 0.3})"),
+        nlohmann::json::parse(R"({"specular_level": 0.1, "parallax": false})"),
+        L"pbrnifpatcher\\c.json",
+        skipReason);
+    ASSERT_TRUE(entry);
+    EXPECT_EQ((*entry)["match_diffuse"], "\\c\\metal");
+    EXPECT_EQ((*entry)["rename"], "\\c\\steel");
+    EXPECT_EQ((*entry)["specular_level"], 0.3);
+    EXPECT_EQ((*entry)["parallax"], false);
+    EXPECT_EQ((*entry)["json"], "pbrnifpatcher\\c.json");
+
+    // The entry loadStatics() made of the same file entry is equal to it.
+    EXPECT_EQ(
+        PatcherMeshShaderTruePBR::loadedEntry(nlohmann::json::parse(R"({"texture": "c\\metal",
+                                                                             "specular_level": 0.2})"),
+                                              nlohmann::json::parse(R"({"specular_level": 0.1, "parallax": false})"),
+                                              L"pbrnifpatcher\\c.json",
+                                              skipReason),
+        PatcherMeshShaderTruePBR::truePBRConfigs().at(7));
+
+    // A file without defaults passes null, and what loadStatics() skips comes back empty with the reason it logs.
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::loadedEntry(
+        nlohmann::json::parse(R"({"texture": "a\\stone"})"), nlohmann::json(), L"pbrnifpatcher\\a.json", skipReason));
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::loadedEntry(5, nlohmann::json(), L"pbrnifpatcher\\a.json", skipReason));
+    EXPECT_EQ(skipReason, "the entry is not an object (number)");
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::loadedEntry(
+        nlohmann::json::parse(R"({"match_normal": true})"), nlohmann::json(), L"pbrnifpatcher\\a.json", skipReason));
+    EXPECT_EQ(skipReason, "\"match_normal\" is not a string (boolean)");
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       ReplaceEntryChangesWhatTheEntryApplies)
+{
+    auto& nif = m_builder.nif();
+    PatcherMeshShaderTruePBR patcher(meshPath, &nif);
+    const auto metalLevel = [&patcher] {
+        const auto matches = matchesFor(patcher, slots(L"textures\\c\\metal.dds"));
+        return matches.empty() || entriesOf(matches.front()).empty()
+            ? nlohmann::json()
+            : entriesOf(matches.front()).back()["specular_level"];
+    };
+    ASSERT_EQ(metalLevel(), 0.2);
+
+    std::string skipReason;
+    auto edited = PatcherMeshShaderTruePBR::loadedEntry(nlohmann::json::parse(R"({"texture": "c\\metal",
+                                                                                 "specular_level": 0.9})"),
+                                                        nlohmann::json::parse(R"({"specular_level": 0.1})"),
+                                                        L"pbrnifpatcher\\c.json",
+                                                        skipReason);
+    ASSERT_TRUE(edited);
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::replaceEntry(7, *edited));
+    EXPECT_EQ(metalLevel(), 0.9);
+    EXPECT_EQ(PatcherMeshShaderTruePBR::truePBRConfigs().at(7)["specular_level"], 0.9);
+
+    // A path_contains entry is matched from its own copy, which is replaced as well.
+    auto cobble = PatcherMeshShaderTruePBR::truePBRConfigs().at(3);
+    ASSERT_TRUE(cobble.contains("path_contains"));
+    cobble["coat_strength"] = 0.1;
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::replaceEntry(3, cobble));
+    EXPECT_EQ(PatcherMeshShaderTruePBR::pathLookupJSONs().at(3)["coat_strength"], 0.1);
+    const auto cobbleMatches = matchesFor(patcher, slots(L"textures\\a\\cobble01.dds"));
+    ASSERT_FALSE(cobbleMatches.empty());
+    EXPECT_EQ(entriesOf(cobbleMatches.front()).back()["coat_strength"], 0.1);
+
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::replaceEntry(1000, *edited));
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       MatchedEntriesListsTheEntriesOfAMatch)
+{
+    auto& nif = m_builder.nif();
+    PatcherMeshShaderTruePBR patcher(meshPath, &nif);
+
+    // The stone matches an entry of a.json and one of extra.json, one match per file.
+    const auto matches = matchesFor(patcher, slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
+    ASSERT_EQ(matches.size(), 2U);
+    for (const auto& match : matches) {
+        const auto entries = PatcherMeshShaderTruePBR::matchedEntries(match);
+        if (match.matchedPath == L"pbrnifpatcher\\a.json")
+            EXPECT_EQ(entries, (std::vector<size_t> { 0 }));
+        else
+            EXPECT_EQ(entries, (std::vector<size_t> { 9 }));
+    }
+
+    // A match without entries (a mesh that is PBR already) has none.
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::matchedEntries(PatcherMatch { .matchedPath = L"x" }).empty());
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       MissingTexturesListsTheTexturesAMatchLacks)
+{
+    PatcherMeshShaderTruePBR patcher(meshPath, &m_builder.nif());
+    const auto metal = slots(L"textures\\c\\metal.dds");
+    const auto matches = matchesFor(patcher, metal);
+    ASSERT_EQ(matches.size(), 1U);
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::missingTextures(metal, matches[0]).empty());
+
+    // An editor that turns emissive on for the metal, which has no glow map: shouldApply() would drop the match.
+    const auto withEntry = [&matches](const char* key, bool value) {
+        auto entries = *std::static_pointer_cast<ExtraData>(matches[0].extraData);
+        std::get<0>(entries.rbegin()->second)[key] = value;
+        auto edited = matches[0];
+        edited.extraData = std::make_shared<ExtraData>(std::move(entries));
+        return edited;
+    };
+    const auto emissive = withEntry("emissive", true);
+    EXPECT_EQ(PatcherMeshShaderTruePBR::missingTextures(metal, emissive),
+              (std::vector<std::wstring> { L"textures\\pbr\\c\\metal_g.dds" }));
+
+    // A shape an entry deletes needs no textures, and a match without entries none either.
+    const auto deleted = std::static_pointer_cast<ExtraData>(emissive.extraData);
+    std::get<0>(deleted->rbegin()->second)["delete"] = true;
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::missingTextures(metal, emissive).empty());
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::missingTextures(metal, PatcherMatch { .matchedPath = L"x" }).empty());
+
+    // An editor's last entry is checked in place of the match's own, which stays as it was.
+    auto edited = entriesOf(matches[0]).back();
+    edited["emissive"] = true;
+    EXPECT_EQ(PatcherMeshShaderTruePBR::missingTextures(metal, matches[0], &edited),
+              (std::vector<std::wstring> { L"textures\\pbr\\c\\metal_g.dds" }));
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::missingTextures(metal, matches[0]).empty());
+
+    // The textures stay missing with path checks off; only shouldApply() keeps the match then.
+    EXPECT_TRUE(PatcherMeshShaderTruePBR::checksPaths());
+    PatcherMeshShaderTruePBR::loadOptions(false, false);
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::checksPaths());
+    EXPECT_EQ(PatcherMeshShaderTruePBR::missingTextures(metal, withEntry("emissive", true)).size(), 1U);
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       AnEntryTurnsOnTheFirstExclusiveShaderItHas)
+{
+    const auto shaderOf = [](const char* entryText) {
+        return PatcherMeshShaderTruePBR::exclusiveShader(nlohmann::json::parse(entryText));
+    };
+
+    // Multilayer before glint before fuzz; glint and fuzz with any object, even an empty one.
+    EXPECT_EQ(shaderOf(R"({"multilayer": true, "glint": {}, "fuzz": {}})"), "multilayer");
+    EXPECT_EQ(shaderOf(R"({"multilayer": false, "glint": {}, "fuzz": {}})"), "glint");
+    EXPECT_EQ(shaderOf(R"({"glint": 5, "fuzz": {"weight": 0.5}})"), "fuzz");
+    EXPECT_EQ(shaderOf(R"({"specular_level": 0.04})"), "");
+    EXPECT_EQ(shaderOf("[]"), "");
+
+    // A shape takes them from its last entry, and the hair flag with them.
+    for (const auto* key : { "multilayer", "glint", "fuzz", "hair" })
+        EXPECT_TRUE(PatcherMeshShaderTruePBR::isLastEntryKey(key)) << key;
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::isLastEntryKey("emissive"));
+    EXPECT_FALSE(PatcherMeshShaderTruePBR::isLastEntryKey("screen_space_scale"));
+}
 }

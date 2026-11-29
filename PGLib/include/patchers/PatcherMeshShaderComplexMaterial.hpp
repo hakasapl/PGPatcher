@@ -141,11 +141,21 @@ public:
      */
     [[nodiscard]] uint64_t matchExtraDataHash(const PatcherMatch& match) const override;
 
-private:
     /**
-     * @brief Read the material meta JSON next to a complex material texture (same path with .json extension). Cached
+     * @brief Read the material meta JSON next to a complex material texture (same path with .json extension). Cached,
+     * and setMaterialMeta() sets what it returns
      *
      * @return the JSON, null when there is none or it cannot be parsed
      */
     static nlohmann::json materialMeta(const std::filesystem::path& envMaskPath);
+
+    /**
+     * @brief Sets the material meta of a complex material texture in place of what its JSON file holds, for an editor
+     * that changed the values: every later match of the texture applies them. Thread safe
+     *
+     * @param envMaskPath Path of the texture, as a match names it
+     * @param meta The material meta, null for none
+     */
+    static void setMaterialMeta(const std::filesystem::path& envMaskPath,
+                                nlohmann::json meta);
 };

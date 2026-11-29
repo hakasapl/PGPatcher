@@ -71,6 +71,20 @@ private:
     std::vector<std::filesystem::path> m_pbrJSONs;
     std::vector<std::filesystem::path> m_lightPlacerJSONs;
 
+    /// @brief A texture left out of the texture maps because it is disabled, with what puts it back.
+    struct DisabledTexture {
+        PGEnums::TextureSlots slot = PGEnums::TextureSlots::Unknown;
+        PGEnums::TextureType type = PGEnums::TextureType::Unknown;
+        std::unordered_set<PGEnums::TextureAttribute> attributes;
+        /// @brief Whether it was mapped before (setTextureDisabled()), so the slot, type and attributes are final; a
+        /// texture its JSON disabled at classifyUnconfirmedTextures() has the votes' slot and type only.
+        bool wasMapped = false;
+    };
+    std::unordered_map<std::filesystem::path, DisabledTexture> m_disabledTextures;
+    /// @brief The vanilla archive exclusion classifyUnconfirmedTextures() applied, for a texture enabled later.
+    std::vector<std::wstring> m_parallaxBSAExcludes;
+    std::mutex m_disabledTexturesMutex;
+
     // Mutexes.
     std::shared_mutex m_textureMapsMutex;
     std::shared_mutex m_textureTypesMutex;
@@ -166,6 +180,17 @@ private:
      */
     bool isDisabledByJSON(const std::filesystem::path& texture,
                           const PGEnums::TextureType& type);
+
+    /**
+     * @brief Adds a texture whose slot and type are decided to the texture maps, as classifyUnconfirmedTextures() does
+     * after the manual texture maps and the JSONs: unless its archive is excluded from parallax
+     * (m_parallaxBSAExcludes), an environment mask through the complex material classification (on the classification
+     * queue when multithreading), every other texture of a known slot at once.
+     */
+    void mapClassifiedTexture(const std::filesystem::path& texture,
+                              const PGEnums::TextureSlots& winningSlot,
+                              const PGEnums::TextureType& winningType,
+                              const bool& multithreading);
 
     /**
      * @brief Casts the texture votes of one mesh (from the update cache when the mesh is unchanged), queues the lookup
@@ -351,6 +376,27 @@ public:
      */
     void setTextureType(const std::filesystem::path& path,
                         const PGEnums::TextureType& type);
+
+    /**
+     * @brief Takes a texture out of the texture maps or puts it back, as the "disabled" key of its JSON does when
+     * mapFiles() runs, for an editor that changed the key. Disabled, no match uses the texture from now on. Enabled, it
+     * is mapped as mapFiles() maps it: a texture that was mapped before with its slot, type and attributes, one its
+     * JSON disabled at mapFiles() with the slot and type of its votes, an environment mask through the complex material
+     * classification on the calling thread (on the GPU when no cached classification has it). Not while a patch runs.
+     *
+     * @param texture Relative texture path, as mapFiles() maps it.
+     * @param isDisabled true to take the texture out, false to put it back.
+     * @return Whether the texture changed: false for one already in that state, and for one mapFiles() neither mapped
+     * nor disabled.
+     */
+    bool setTextureDisabled(const std::filesystem::path& texture,
+                            bool isDisabled);
+
+    /**
+     * @brief Whether a texture is left out of the texture maps because it is disabled, by its JSON at mapFiles() or by
+     * setTextureDisabled().
+     */
+    [[nodiscard]] bool isTextureDisabled(const std::filesystem::path& texture);
 
     /**
      * @brief Returns the texture type assigned to the specified texture path. The lookup is recorded for the update

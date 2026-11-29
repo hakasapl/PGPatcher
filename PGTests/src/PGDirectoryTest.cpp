@@ -919,4 +919,80 @@ TEST_F(PGDirectoryTextureJSONTest,
     EXPECT_FALSE(isIgnoredByItsJSON(L"textures\\json\\packed_p.dds"));
 }
 
+TEST_F(PGDirectoryTextureJSONTest,
+       SetTextureDisabledTakesATextureOutAndPutsItBack)
+{
+    mapAll();
+    const std::wstring base = L"textures\\json\\plain";
+    const std::wstring texture = base + L"_p.dds";
+    ASSERT_TRUE(mapHas(*m_pgd, TextureSlots::Parallax, base, texture, TextureType::Height));
+    EXPECT_FALSE(m_pgd->isTextureDisabled(texture));
+
+    // Disabled, it is left out as its JSON would leave it out at the mapping.
+    EXPECT_TRUE(m_pgd->setTextureDisabled(texture, true));
+    EXPECT_TRUE(m_pgd->isTextureDisabled(texture));
+    EXPECT_EQ(m_pgd->textureType(texture), TextureType::Unknown);
+    EXPECT_FALSE(m_pgd->textureMapConst(TextureSlots::Parallax).contains(base));
+    EXPECT_FALSE(m_pgd->setTextureDisabled(texture, true));
+
+    // Enabled, it is back in its slot with its type.
+    EXPECT_TRUE(m_pgd->setTextureDisabled(texture, false));
+    EXPECT_FALSE(m_pgd->isTextureDisabled(texture));
+    EXPECT_EQ(m_pgd->textureType(texture), TextureType::Height);
+    EXPECT_TRUE(mapHas(*m_pgd, TextureSlots::Parallax, base, texture, TextureType::Height));
+    EXPECT_FALSE(m_pgd->setTextureDisabled(texture, false));
+
+    // A texture the mapping neither mapped nor disabled changes nothing.
+    EXPECT_FALSE(m_pgd->setTextureDisabled(L"textures\\json\\unknown_p.dds", true));
+    EXPECT_FALSE(m_pgd->setTextureDisabled(L"textures\\json\\unknown_p.dds", false));
+}
+
+TEST_F(PGDirectoryTextureJSONTest,
+       ATextureItsJSONDisabledIsMappedWhenEnabled)
+{
+    mapAll();
+
+    // Loose or archived, a height map its JSON disabled is mapped with the slot and type of its votes once enabled.
+    for (const auto* base : { L"textures\\json\\off", L"textures\\json\\packed" }) {
+        const auto texture = std::wstring(base) + L"_p.dds";
+        EXPECT_TRUE(m_pgd->isTextureDisabled(texture)) << TestUtil::pathToUTF8(texture);
+        EXPECT_TRUE(m_pgd->setTextureDisabled(texture, false)) << TestUtil::pathToUTF8(texture);
+        EXPECT_FALSE(m_pgd->isTextureDisabled(texture)) << TestUtil::pathToUTF8(texture);
+        EXPECT_TRUE(mapHas(*m_pgd, TextureSlots::Parallax, base, texture, TextureType::Height))
+            << TestUtil::pathToUTF8(texture);
+    }
+
+    // A texture without the suffix keeps the type its votes gave it: a parallax shape's height slot names this one.
+    EXPECT_TRUE(m_pgd->setTextureDisabled(L"textures\\json\\voted.dds", false));
+    EXPECT_EQ(m_pgd->textureType(L"textures\\json\\voted.dds"), TextureType::Height);
+}
+
+TEST_F(PGDirectoryTextureJSONTest,
+       AComplexMaterialTextureItsJSONDisabledIsClassifiedWhenEnabled)
+{
+    if (!m_d3d.initGPU() || !m_d3d.initShaders())
+        GTEST_SKIP() << "no Direct3D 11 hardware device";
+
+    PGGlobals::setPGD(m_pgd.get());
+    PGGlobals::setPGD3D(&m_d3d);
+    mapAll();
+
+    // Enabled, the environment mask goes through the classification it skipped, which makes it a complex material
+    // texture like its twin.
+    ASSERT_TRUE(m_pgd->isTextureDisabled(L"textures\\json\\cmoff_m.dds"));
+    EXPECT_TRUE(m_pgd->setTextureDisabled(L"textures\\json\\cmoff_m.dds", false));
+    EXPECT_EQ(m_pgd->textureType(L"textures\\json\\cmoff_m.dds"), TextureType::ComplexMaterial);
+    EXPECT_TRUE(mapHas(*m_pgd,
+                       TextureSlots::EnvMask,
+                       L"textures\\json\\cmoff",
+                       L"textures\\json\\cmoff_m.dds",
+                       TextureType::ComplexMaterial));
+
+    // Disabled again, the classification it had is what puts it back.
+    EXPECT_TRUE(m_pgd->setTextureDisabled(L"textures\\json\\cmoff_m.dds", true));
+    EXPECT_EQ(m_pgd->textureType(L"textures\\json\\cmoff_m.dds"), TextureType::Unknown);
+    EXPECT_TRUE(m_pgd->setTextureDisabled(L"textures\\json\\cmoff_m.dds", false));
+    EXPECT_EQ(m_pgd->textureType(L"textures\\json\\cmoff_m.dds"), TextureType::ComplexMaterial);
+}
+
 }

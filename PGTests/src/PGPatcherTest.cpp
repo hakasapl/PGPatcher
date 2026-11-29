@@ -44,6 +44,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -1259,4 +1260,58 @@ TEST(PGPatcherUseFilterTest,
     EXPECT_TRUE(PGPatcher::isUseUnpatched(use, allowed, false));
 }
 
+TEST_F(PGPatcherTest,
+       ShapeMatchesReportsTheMatchProcessNIFApplies)
+{
+    // The stone has a parallax and a complex material map, the wood a parallax map, the plain mesh neither, and the
+    // shared mesh a shape that PG_IGNORE keeps out.
+    for (const auto* path : { stonePath, woodPath, plainPath, sharedPath }) {
+        auto staged = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / path), false);
+        const auto shapes = PGPatcher::shapeMatches(
+            path, &staged, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, { });
+
+        auto patched = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / path), false);
+        const auto meta = runPipeline(patched);
+        ASSERT_EQ(shapes.size(), meta.shapeMeta.size()) << TestUtil::pathToUTF8(path);
+        for (size_t i = 0; i < shapes.size(); i++) {
+            const auto& shapeMeta = meta.shapeMeta.at(i);
+            EXPECT_EQ(shapes.at(i).blockID, shapeMeta.blockID);
+            EXPECT_EQ(shapes.at(i).shapeName, shapeMeta.shapeName);
+
+            // Without a mod manager every match is enabled, so the winner is the first match the patch recorded.
+            const auto recorded = shapeMeta.matches.find(FormKey());
+            const bool hasMatch = recorded != shapeMeta.matches.end() && !recorded->second.empty();
+            ASSERT_EQ(shapes.at(i).winner.has_value(), hasMatch) << TestUtil::pathToUTF8(path) << " " << i;
+            if (hasMatch) {
+                EXPECT_EQ(shapes.at(i).winner->shader, recorded->second.front().shader);
+                EXPECT_EQ(std::filesystem::path(shapes.at(i).winner->match.matchedPath),
+                          recorded->second.front().matchedPath);
+            }
+        }
+    }
+
+    // The matches the comparison covers are real ones.
+    auto stone = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / stonePath), false);
+    const auto stoneShapes = PGPatcher::shapeMatches(
+        stonePath, &stone, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, { });
+    ASSERT_EQ(stoneShapes.size(), 1U);
+    ASSERT_TRUE(stoneShapes.front().winner);
+    EXPECT_EQ(stoneShapes.front().winner->shader, PGEnums::ShapeShader::ComplexMaterial);
+    EXPECT_EQ(stoneShapes.front().winner->match.matchedPath, L"textures\\pgtest\\stone_m.dds");
+    EXPECT_EQ(stoneShapes.front().slots.at(0), L"textures\\pgtest\\stone.dds");
+
+    // An alternate texture of the use is what the patchers are asked about.
+    auto wood = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / woodPath), false);
+    const std::unordered_map<unsigned, PGTypes::TextureSet> alternateTextures
+        = { { 0, slots(L"textures\\pgtest\\stone.dds", L"textures\\pgtest\\stone_n.dds") } };
+    const auto woodShapes = PGPatcher::shapeMatches(
+        woodPath, &wood, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, alternateTextures);
+    ASSERT_EQ(woodShapes.size(), 1U);
+    ASSERT_TRUE(woodShapes.front().winner);
+    EXPECT_EQ(woodShapes.front().winner->match.matchedPath, L"textures\\pgtest\\stone_m.dds");
+
+    EXPECT_THROW(std::ignore = PGPatcher::shapeMatches(
+                     stonePath, nullptr, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, { }),
+                 std::runtime_error);
+}
 }

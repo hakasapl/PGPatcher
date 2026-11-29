@@ -318,3 +318,10 @@ nlohmann::json PatcherMeshShaderComplexMaterial::materialMeta(const std::filesys
 
     return meta;
 }
+
+void PatcherMeshShaderComplexMaterial::setMaterialMeta(const std::filesystem::path& envMaskPath,
+                                                       nlohmann::json meta)
+{
+    const std::scoped_lock lk(s_metaCacheMutex);
+    s_metaCache[envMaskPath] = std::move(meta);
+}

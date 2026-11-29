@@ -2,15 +2,21 @@
 
 #include "ConsoleCommands.hpp"
 
+#include "Editor.hpp"
+#include "Menu.hpp"
 #include "PGTranslation.hpp"
 #include "Runtime.hpp"
+#include "Uses.hpp"
 #include "util/Logger.hpp"
 #include "util/StringUtil.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,11 +30,15 @@ namespace {
 /// @brief The callback of the console menu's Scaleform delegate that the menu calls with the line typed.
 constexpr std::string_view executeCommandCallback = "ExecuteCommand";
 
-/// @brief One command: the first word of a console line, and what it runs with the selected reference.
+/// @brief One command: the first word of a console line, and what it runs with the selected reference and the words
+/// after the command.
 struct Command {
     std::string_view name;
     const char* helpKey = nullptr;
-    void (*run)(RE::TESObjectREFR* reference) = nullptr;
+    /// @brief The words the command takes after its name; more, or "help", get its help.
+    std::size_t maxArguments = 0;
+    void (*run)(RE::TESObjectREFR* selected,
+                const std::vector<std::string>& arguments) = nullptr;
 };
 
 // The console menu lives for the session (kAlwaysOpen), and its delegate with it, so the callback is wrapped once per
@@ -47,46 +57,14 @@ void print(const std::string& text)
         console->Print("%s", text.c_str()); // NOLINT(cppcoreguidelines-pro-type-vararg)
 }
 
-/**
- * @brief The model the engine loads for a reference, picked as TESObjectREFR's model lookup picks it (1.7.99
- * sub_1402EEBE0): the model swap of the reference, the model of its base object, or the world model of an armor for the
- * sex of the NPC that owns the reference.
- *
- * @return The model, or nullptr for an actor and for an object without a model.
- */
-RE::TESModel* referenceModel(RE::TESObjectREFR& reference)
-{
-    if (const auto* const swap = reference.extraList.GetByType<RE::ExtraModelSwap>(); swap && swap->modelSwap)
-        return swap->modelSwap;
-
-    auto* const base = reference.GetBaseObject();
-    if (!base || base->Is(RE::FormType::NPC))
-        return nullptr;
-
-    if (auto* const model = base->As<RE::TESModel>())
-        return model;
-
-    auto* const biped = base->As<RE::TESBipedModelForm>();
-    if (!biped)
-        return nullptr;
-
-    // The male world model unless a female NPC owns the reference and the armor has a female one (1.7.99
-    // sub_1401DF750).
-    const auto* const owner = reference.GetOwner();
-    const auto* const npc = owner ? owner->As<RE::TESNPC>() : nullptr;
-    auto& femaleModel = biped->worldModels[RE::TESBipedModelForm::Sexes::kFemale];
-    if (npc && npc->IsFemale() && !femaleModel.model.empty())
-        return &femaleModel;
-
-    return &biped->worldModels[RE::TESBipedModelForm::Sexes::kMale];
-}
+void printHelp(const Command& command) { print(std::string(command.name) + ": " + PGTranslation::tr(command.helpKey)); }
 
 /// @brief Changes the block list for the mesh of the selected reference and says in the console what happened.
 void setBlocked(RE::TESObjectREFR* reference,
                 bool isBlocked)
 {
     auto& runtime = Runtime::instance();
-    const auto* const model = reference ? referenceModel(*reference) : nullptr;
+    const auto* const model = reference ? Uses::referenceModel(*reference) : nullptr;
     const auto meshPath = model ? runtime.originalMeshPath(*model) : std::filesystem::path();
     if (meshPath.empty()) {
         print(PGTranslation::tr("pglite.console.noMesh"));
@@ -112,16 +90,126 @@ void setBlocked(RE::TESObjectREFR* reference,
     }
 }
 
-constexpr std::array<Command, 2> commands = {
+/// @brief The form an argument names by its form ID in hexadecimal, with or without 0x; nullptr for anything else.
+RE::TESForm* formOf(std::string_view argument)
+{
+    if (argument.starts_with("0x") || argument.starts_with("0X"))
+        argument.remove_prefix(2);
+    const bool isFormID = !argument.empty() && argument.size() <= 8
+        && std::ranges::all_of(argument, [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; });
+    if (!isFormID)
+        return nullptr;
+
+    return RE::TESForm::LookupByID(static_cast<RE::FormID>(std::stoul(std::string(argument), nullptr, 16)));
+}
+
+/// @brief The record model pgedit edits for a form: what a reference loads, a base's own model or an armor's male
+/// world model. nullptr for an actor and a form without a model.
+const RE::TESModel* editedModel(RE::TESForm& form)
+{
+    if (auto* const reference = form.As<RE::TESObjectREFR>())
+        return Uses::referenceModel(*reference);
+
+    return Uses::baseModel(form, false);
+}
+
+/// @brief The editor ID powerofthree's Tweaks keeps for a form the game dropped it of (bLoadEditorIDs): its export
+/// GetFormEditorID, nullptr without the plugin.
+using TweaksEditorIDFn = const char* (*)(std::uint32_t formID);
+
+TweaksEditorIDFn tweaksEditorID()
+{
+    static const auto function = [] {
+        auto* const module = GetModuleHandleW(L"po3_Tweaks.dll");
+        return module ? reinterpret_cast<TweaksEditorIDFn>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                            GetProcAddress(module, "GetFormEditorID"))
+                      : nullptr;
+    }();
+    return function;
+}
+
+/// @brief The editor ID of a form: the game keeps those of a few record types, powerofthree's Tweaks the others when it
+/// loads them. nullptr or empty without one.
+const char* formEditorID(const RE::TESForm& form)
+{
+    if (const auto* const editorID = form.GetFormEditorID(); editorID && *editorID)
+        return editorID;
+
+    const auto function = tweaksEditorID();
+    return function ? function(form.GetFormID()) : nullptr;
+}
+
+/// @brief The editor ID of a form, or of a reference's base when the reference has none; empty without one.
+std::string editorIDOf(RE::TESForm& form)
+{
+    const char* editorID = formEditorID(form);
+    if (!editorID || !*editorID) {
+        auto* const reference = form.As<RE::TESObjectREFR>();
+        const auto* const base = reference ? reference->GetBaseObject() : nullptr;
+        editorID = base ? formEditorID(*base) : nullptr;
+    }
+
+    return editorID ? std::string(editorID) : std::string();
+}
+
+/// @brief Opens the editor on the mesh of the selected reference, or of the reference or base the argument names.
+void edit(RE::TESObjectREFR* selected,
+          const std::vector<std::string>& arguments)
+{
+    // The editor shows what it changes by reloading the meshes, which only MeshReloadFramework can.
+    if (!Runtime::canReloadMeshes()) {
+        print(PGTranslation::tr("pglite.console.editNeedsFramework"));
+        return;
+    }
+
+    RE::TESForm* form = selected;
+    if (!arguments.empty()) {
+        form = formOf(arguments.front());
+        if (!form) {
+            print(PGTranslation::trFormat("pglite.console.editNotFound", arguments.front()));
+            return;
+        }
+    }
+
+    const auto* const model = form ? editedModel(*form) : nullptr;
+    if (!model || Runtime::loadPath(*model).empty()) {
+        print(PGTranslation::tr("pglite.console.editNoMesh"));
+        return;
+    }
+
+    auto* const menu = Runtime::instance().menu();
+    if (!menu) {
+        print(PGTranslation::tr("pglite.console.editNoMenu"));
+        return;
+    }
+
+    // The name with the form ID and the editor ID: "Barrel (0001A2B3) (BarrelEmpty01)".
+    const auto* const name = form->GetName();
+    const auto formID = std::format("{:08X}", form->GetFormID());
+    auto label = name && *name ? std::format("{} ({})", name, formID) : formID;
+    if (const auto editorID = editorIDOf(*form); !editorID.empty())
+        label += std::format(" ({})", editorID);
+    Logger::info("Console: editing the mesh of {}", label);
+    print(PGTranslation::trFormat("pglite.console.editing", label));
+    menu->requestEdit({ .model = model, .label = std::move(label) });
+}
+
+constexpr std::array<Command, 3> commands = {
     Command {
         .name = "pgblock",
         .helpKey = "pglite.console.blockHelp",
-        .run = [](RE::TESObjectREFR* reference) { setBlocked(reference, true); },
+        .run = [](RE::TESObjectREFR* selected, const std::vector<std::string>&) { setBlocked(selected, true); },
     },
     Command {
         .name = "pgallow",
         .helpKey = "pglite.console.allowHelp",
-        .run = [](RE::TESObjectREFR* reference) { setBlocked(reference, false); },
+        .run = [](RE::TESObjectREFR* selected, const std::vector<std::string>&) { setBlocked(selected, false); },
+    },
+    Command {
+        .name = "pgedit",
+        .helpKey = "pglite.console.editHelp",
+        .maxArguments = 1,
+        .run = &edit,
     },
 };
 
@@ -157,21 +245,24 @@ std::vector<std::string> wordsOf(std::string_view line)
 void executeCommand(const RE::FxDelegateArgs& params)
 {
     const char* const line = params.GetArgCount() && params[0].IsString() ? params[0].GetString() : nullptr;
-    const auto words = line ? wordsOf(line) : std::vector<std::string>();
+    auto words = line ? wordsOf(line) : std::vector<std::string>();
     const Command* command = nullptr;
     for (const auto& entry : commands)
         if (!words.empty() && isSameWord(words.front(), entry.name))
             command = &entry;
     if (command) {
-        // A command takes no argument: one given gets the command's help. The game's callback reads the selected
+        // More words than the command takes, or help, get the command's help. The game's callback reads the selected
         // reference here too.
-        const bool isHelp = words.size() > 1;
-        SKSE::GetTaskInterface()->AddTask([command, isHelp, selected = RE::Console::GetSelectedRef()] {
-            if (isHelp)
-                print(std::string(command->name) + ": " + PGTranslation::tr(command->helpKey));
-            else
-                command->run(selected.get());
-        });
+        words.erase(words.begin());
+        const bool isHelp
+            = (!words.empty() && isSameWord(words.front(), "help")) || words.size() > command->maxArguments;
+        SKSE::GetTaskInterface()->AddTask(
+            [command, isHelp, arguments = std::move(words), selected = RE::Console::GetSelectedRef()] {
+                if (isHelp)
+                    printHelp(*command);
+                else
+                    command->run(selected.get(), arguments);
+            });
         return;
     }
 

@@ -25,6 +25,8 @@ public:
     struct Ini {
         /// @brief DirectInput scan code of the key that opens the menu.
         unsigned menuKey = defaultMenuKey;
+        /// @brief DirectInput scan code of the key that shows and hides the editor, 0 for none.
+        unsigned editorKey = defaultEditorKey;
         /// @brief Lowest log level written to PGLite.log.
         spdlog::level::level_enum logLevel = spdlog::level::info;
         /// @brief Whether facegen heads are left unpatched (--exclude-facegens offline).
@@ -42,6 +44,8 @@ public:
 
     /// @brief F8.
     static constexpr unsigned defaultMenuKey = 0x42;
+    /// @brief F7.
+    static constexpr unsigned defaultEditorKey = 0x41;
 
     /// @brief The folder of the game executable.
     [[nodiscard]] static std::filesystem::path gameFolder();

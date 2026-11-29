@@ -2,8 +2,10 @@
 
 #include "Menu.hpp"
 
+#include "Editor.hpp"
 #include "Environment.hpp"
 #include "Icon.h"
+#include "ImGuiText.hpp"
 #include "Logging.hpp"
 #include "PGDirectory.hpp"
 #include "PGModManager.hpp"
@@ -29,7 +31,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <d3d11.h>
 #include <exception>
@@ -103,49 +104,13 @@ bool canDrawText(const std::string& text)
     return true;
 }
 
-/// @brief A translated text with one printf count placeholder, as every translated string carries its placeholders.
-/// @brief A translated string with its printf placeholders filled in, measured first so any length fits.
-template<typename... Args>
-std::string formatText(const std::string& text,
-                       Args... args)
-{
-    // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg)
-    const int needed = std::snprintf(nullptr, 0, text.c_str(), args...);
-    if (needed < 0)
-        return text;
-
-    std::vector<char> buffer(static_cast<std::size_t>(needed) + 1);
-    std::snprintf(buffer.data(), buffer.size(), text.c_str(), args...);
-    // NOLINTEND(cppcoreguidelines-pro-type-vararg)
-    return buffer.data();
-}
-
-std::string formatCount(const std::string& text,
-                        std::size_t count)
-{
-    return formatText(text, count);
-}
-
-// Dear ImGui's text calls for a string drawn as it is; the placeholders of a translated string are filled in by
-// formatText.
-void textWrapped(const std::string& text)
-{
-    ImGui::TextWrapped("%s", text.c_str()); // NOLINT(cppcoreguidelines-pro-type-vararg)
-}
-
-void textColored(const ImVec4& color,
-                 const std::string& text)
-{
-    ImGui::TextColored(color, "%s", text.c_str()); // NOLINT(cppcoreguidelines-pro-type-vararg)
-}
-
-void textDisabled(const std::string& text)
-{
-    ImGui::TextDisabled("%s", text.c_str()); // NOLINT(cppcoreguidelines-pro-type-vararg)
-}
-
-/// @brief A string of the translation files (PGPatcher/translations), which both programs share.
-std::string tr(const char* key) { return PGTranslation::tr(key); }
+using ImGuiText::formatCount;
+using ImGuiText::formatText;
+using ImGuiText::textColored;
+using ImGuiText::textDisabled;
+using ImGuiText::textWrapped;
+using ImGuiText::tr;
+using ImGuiText::warningColor;
 
 /// @brief The ImGui key of a DirectInput scan code, ImGuiKey_None for keys the menu does not use.
 ImGuiKey imguiKeyOf(std::uint32_t scanCode)
@@ -386,6 +351,7 @@ Menu::Menu(Runtime& runtime)
     : m_runtime(&runtime)
     , m_didOpenMenu(Settings::readDidOpenMenu())
     , m_lastFrame(std::chrono::steady_clock::now())
+    , m_editor(std::make_unique<Editor>(runtime))
 {
 }
 
@@ -452,6 +418,17 @@ bool Menu::initialize()
 
 void Menu::render()
 {
+    // Apply holds until MeshReloadFramework reported the reloads it asked for, which these frames run (endApplyWorker),
+    // with the menu open or closed, for Runtime::maxReloadWaitFrames of them at most.
+    if (m_isAwaitingReloads) {
+        if (m_runtime->isReloadPending() && ++m_reloadWaitFrames >= Runtime::maxReloadWaitFrames)
+            m_runtime->abandonPendingReloads();
+        if (!m_runtime->isReloadPending()) {
+            m_isAwaitingReloads = false;
+            finishApply();
+        }
+    }
+
     if (m_didFailInitialization)
         return;
 
@@ -469,27 +446,27 @@ void Menu::render()
 
     // The loading and welcome messages need a frame while the menu is closed.
     const auto& ini = m_runtime->ini();
-    const bool shouldShowOverlay = !m_isOpen && m_runtime->isActive() && !m_runtime->disableReason()
+    const bool shouldShowOverlay = !isOpen() && m_runtime->isActive() && !m_runtime->disableReason()
         && ((ini.shouldShowLoadingMessage && !m_runtime->isReady())
             || (ini.shouldShowWelcomeMessage && !m_didOpenMenu && m_runtime->isReady()
                 && m_runtime->isMenuKeyEnabled()));
 
     try {
-        if (!m_isInitialized && (m_isOpen || shouldShowOverlay) && !initialize()) {
+        if (!m_isInitialized && (isOpen() || shouldShowOverlay) && !initialize()) {
             m_didFailInitialization = true;
             Logger::error("The menu could not initialize Dear ImGui on the game's device");
-            m_isOpen = false;
+            close();
             return;
         }
 
-        // The hotkey and, while open, the mouse and keys queued by the input threads.
+        // The hotkey, pgedit and, while open, the mouse and keys queued by the input threads.
         drainInput();
-        if (!m_isOpen && !shouldShowOverlay)
+        if (!isOpen() && !shouldShowOverlay)
             return;
         if (!m_isInitialized && !initialize()) {
             m_didFailInitialization = true;
             Logger::error("The menu could not initialize Dear ImGui on the game's device");
-            m_isOpen = false;
+            close();
             return;
         }
 
@@ -617,7 +594,7 @@ void Menu::renderApplyFrame()
 {
     const bool isDone = m_isApplyDone;
     if (isDone)
-        finishApply();
+        endApplyWorker();
 
     try {
         if (m_isInitialized) {
@@ -648,7 +625,15 @@ void Menu::handleInput(const RE::InputEvent& event)
         return;
     }
 
-    if (!m_isOpen)
+    // The editor's key, open or closed; the editor exists with MeshReloadFramework only.
+    if (const auto editorKey = m_runtime->ini().editorKey; button && isKeyboard && editorKey
+        && button->GetIDCode() == editorKey && button->IsDown() && Runtime::canReloadMeshes()) {
+        const std::scoped_lock lock(m_inputMutex);
+        m_pendingInput.push_back({ .kind = InputRecord::Kind::EditorHotkey });
+        return;
+    }
+
+    if (!isOpen())
         return;
 
     // The engine's mouse moves are not needed: the cursor is the Windows cursor (syncMousePosition).
@@ -714,14 +699,19 @@ void Menu::requestClose()
 void Menu::drainInput()
 {
     std::vector<InputRecord> records;
+    std::optional<Editor::Target> edit;
     {
         const std::scoped_lock lock(m_inputMutex);
         records.swap(m_pendingInput);
+        edit = std::exchange(m_pendingEdit, std::nullopt);
     }
+
+    if (edit)
+        showEditor(std::move(edit));
 
     // Before the frame's keys, characters and clicks, so that a Ctrl+V arrives with its Ctrl and a click lands where
     // the cursor is.
-    if (m_isOpen && m_isInitialized) {
+    if (isOpen() && m_isInitialized) {
         syncModifiers();
         syncMousePosition();
     }
@@ -779,17 +769,27 @@ void Menu::syncModifiers()
 
 void Menu::applyInput(const InputRecord& record)
 {
-    // While Apply runs the menu stays open and takes no input; the cursor still follows the mouse (syncMousePosition).
+    // While Apply's worker runs the menu stays open and takes no input; the cursor still follows the mouse
+    // (syncMousePosition). The reload wait that follows lets it close: the game takes input again then, and the menus
+    // that keep MeshReloadFramework from reloading (the pause menu, the map) can be closed.
     if (m_isApplying)
         return;
 
     if (record.kind == InputRecord::Kind::Hotkey) {
         // Info, like the refusals of open(): a user's log then shows what became of the key.
-        Logger::info("Menu key pressed, the menu is {}", m_isOpen ? "closing" : "opening");
-        if (m_isOpen)
+        Logger::info("Menu key pressed, the menu is {}", isOpen() ? "closing" : "opening");
+        if (isOpen())
             close();
         else
             open();
+        return;
+    }
+    if (record.kind == InputRecord::Kind::EditorHotkey) {
+        Logger::info("Editor key pressed, the editor is {}", m_editor->isShown() ? "closing" : "opening");
+        if (m_editor->isShown())
+            m_editor->close();
+        else
+            showEditor(std::nullopt);
         return;
     }
 
@@ -803,14 +803,14 @@ void Menu::applyInput(const InputRecord& record)
         return;
     }
     if (record.kind == InputRecord::Kind::Close) {
-        if (m_isOpen) {
+        if (isOpen()) {
             Logger::info("Another plugin asked the menu to close");
             close();
         }
         return;
     }
 
-    if (!m_isOpen || !m_isInitialized)
+    if (!isOpen() || !m_isInitialized)
         return;
 
     auto& io = ImGui::GetIO();
@@ -875,6 +875,12 @@ void Menu::open()
         m_didOpenMenu = true;
         std::ignore = Settings::writeDidOpenMenu(m_runtime->params());
     }
+    if (!m_editor->isShown())
+        takeInput();
+}
+
+void Menu::takeInput()
+{
     m_lastFrame = std::chrono::steady_clock::now();
     centerCursor();
     if (m_isInitialized) {
@@ -887,7 +893,45 @@ void Menu::open()
     }
 }
 
-void Menu::close() { m_isOpen = false; }
+void Menu::close()
+{
+    m_isOpen = false;
+    m_editor->close();
+}
+
+void Menu::showEditor(std::optional<Editor::Target> target)
+{
+    if (const auto* const refusal = openRefusal()) {
+        Logger::info("The editor does not open: {}", refusal);
+        return;
+    }
+
+    const bool wasOpen = isOpen();
+    if (target)
+        m_editor->open(std::move(*target));
+    else
+        m_editor->show();
+
+    // The editor takes the game's input, the console's key with it: a console left open behind it could not be closed
+    // while the editor shows.
+    auto* const ui = RE::UI::GetSingleton();
+    auto* const messages = RE::UIMessageQueue::GetSingleton();
+    if (ui && messages && ui->IsMenuOpen(RE::Console::MENU_NAME))
+        messages->AddMessage(RE::Console::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+
+    if (!wasOpen)
+        takeInput();
+}
+
+void Menu::requestEdit(Editor::Target target)
+{
+    // The editor exists with MeshReloadFramework only (pgedit refuses without it).
+    if (!Runtime::canReloadMeshes())
+        return;
+
+    const std::scoped_lock lock(m_inputMutex);
+    m_pendingEdit = std::move(target);
+}
 
 void Menu::loadState()
 {
@@ -1117,6 +1161,9 @@ void Menu::startPendingApply()
     if (!keepGameFrame())
         Logger::warn("The game image could not be kept for the progress frames of Apply");
 
+    // What the loaded references show is read here, on the main thread, before the worker changes the records.
+    m_runtime->prepareApply();
+
     // The runtime's apply runs on a worker thread; the interface draw shows the progress until it is done
     // (renderApplyFrame).
     m_isApplyEnabling = pending.isEnabled;
@@ -1130,11 +1177,23 @@ void Menu::startPendingApply()
     });
 }
 
-void Menu::finishApply()
+void Menu::endApplyWorker()
 {
     if (m_applyThread.joinable())
         m_applyThread.join();
 
+    // The game's frames run again once the progress frames end, and the framework's reload passes run in them.
+    if (m_runtime->isReloadPending()) {
+        m_reloadWaitFrames = 0;
+        m_isAwaitingReloads = true;
+        return;
+    }
+
+    finishApply();
+}
+
+void Menu::finishApply()
+{
     const auto seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_applyStart).count();
     if (!m_didApplySucceed) {
         m_applyMessage = tr("pglite.apply.failed");
@@ -1142,11 +1201,12 @@ void Menu::finishApply()
         // The Apply row says so for as long as PGLite is disabled.
         m_applyMessage.clear();
     } else {
-        // The string carries a printf placeholder for the seconds, as every translated string does.
-        const auto text = tr("pglite.apply.applied");
-        std::vector<char> buffer(text.size() + 32);
-        std::snprintf(buffer.data(), buffer.size(), text.c_str(), seconds); // NOLINT(cppcoreguidelines-pro-type-vararg)
-        m_applyMessage = buffer.data();
+        // The string carries a printf placeholder for the seconds, as every translated string does. When the Apply
+        // found the loaded references whose meshes changed, those are reloaded; otherwise only the meshes loaded from
+        // now on use the new settings.
+        const auto text
+            = tr(m_runtime->didCheckLoadedMeshes() ? "pglite.apply.appliedReloaded" : "pglite.apply.applied");
+        m_applyMessage = formatText(text, seconds);
     }
     m_isStateLoaded = false;
 }
@@ -1155,6 +1215,8 @@ void Menu::draw()
 {
     drawLoadingMessage();
     drawWelcomeMessage();
+    if (m_editor->isShown())
+        m_editor->draw();
     if (!m_isOpen)
         return;
 
@@ -1164,7 +1226,7 @@ void Menu::draw()
     ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.4F, io.DisplaySize.y * 0.5F), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.3F, io.DisplaySize.y * 0.25F), ImGuiCond_FirstUseEver);
 
-    // No close button while Apply runs; the hotkey and Escape are ignored then too (applyInput).
+    // No close button while Apply's worker runs; the hotkey and Escape are ignored then too (applyInput).
     // The version in the title, as the offline launcher window, and its icon drawn into the title bar over the room
     // leading spaces leave it; the part after ### keeps the window's identity.
     const auto iconSize = ImGui::GetFontSize();
@@ -1190,16 +1252,23 @@ void Menu::draw()
         drawList->PopClipRect();
     }
 
-    if (m_isApplying) {
+    if (isApplyInProgress()) {
         const auto seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_applyStart).count();
-        const auto* const stage = m_runtime->stage();
-        textColored(
-            ImVec4(1, 0.85F, 0.4F, 1),
-            formatText(tr("pglite.status.applying"), tr(stage ? stage : "pglite.status.working").c_str(), seconds));
+        std::string text;
+        if (m_isApplying) {
+            const auto* const stage = m_runtime->stage();
+            text = formatText(
+                tr("pglite.status.applying"), tr(stage ? stage : "pglite.status.working").c_str(), seconds);
+        } else {
+            // The worker is done and the game runs again: the framework reloads the changed meshes in its frames.
+            const auto [done, total] = m_runtime->reloadProgress();
+            text = formatText(tr("pglite.status.reloading"), done, total, seconds);
+        }
+        textColored(warningColor, text);
         ImGui::Separator();
     }
 
-    ImGui::BeginDisabled(m_isApplying);
+    ImGui::BeginDisabled(isApplyInProgress());
     // The pages fill the window above the Apply row, which every page shares.
     const auto applyRowHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
     if (ImGui::BeginChild("pages", ImVec2(0, -applyRowHeight)) && ImGui::BeginTabBar("pages")) {
@@ -1227,7 +1296,7 @@ void Menu::draw()
     ImGui::End();
 
     if (!isOpen)
-        close();
+        m_isOpen = false;
 }
 
 void Menu::drawApplyRow()
@@ -1601,7 +1670,7 @@ void Menu::drawConflictManager()
     // the list itself waits for Apply.
     rebuildModList();
     if (isMO2) {
-        ImGui::PushStyleColor(ImGuiCol_Text, m_isInstanceValid ? ImVec4(0.6F, 1, 0.6F, 1) : ImVec4(1, 0.85F, 0.4F, 1));
+        ImGui::PushStyleColor(ImGuiCol_Text, m_isInstanceValid ? ImVec4(0.6F, 1, 0.6F, 1) : warningColor);
         textWrapped(m_instanceMessage);
         ImGui::PopStyleColor();
         ImGui::Checkbox(tr("conflictManager.lockMO2Order.label").c_str(),
@@ -1870,8 +1939,7 @@ void Menu::drawMessages()
     // EndChild is called whatever BeginChild returned, as Dear ImGui requires.
     if (ImGui::BeginChild("messages", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
         for (const auto& message : messages) {
-            const auto color
-                = message.level >= spdlog::level::err ? ImVec4(1, 0.45F, 0.45F, 1) : ImVec4(1, 0.85F, 0.4F, 1);
+            const auto color = message.level >= spdlog::level::err ? ImVec4(1, 0.45F, 0.45F, 1) : warningColor;
             ImGui::PushStyleColor(ImGuiCol_Text, color);
             textWrapped(message.text);
             ImGui::PopStyleColor();

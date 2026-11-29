@@ -44,6 +44,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -122,6 +123,13 @@ PatcherMeshShaderTruePBR::truePBRConfigs()
     return truePBRConfigs;
 }
 
+auto PatcherMeshShaderTruePBR::truePBRConfigSources() -> std::map<size_t,
+                                                                  ConfigSource>&
+{
+    static std::map<size_t, ConfigSource> truePBRConfigSources = { };
+    return truePBRConfigSources;
+}
+
 std::map<size_t,
          nlohmann::json>&
 PatcherMeshShaderTruePBR::pathLookupJSONs()
@@ -185,6 +193,7 @@ void PatcherMeshShaderTruePBR::loadStatics(const std::vector<std::filesystem::pa
 
     // The configs replace whatever an earlier call loaded.
     truePBRConfigs().clear();
+    truePBRConfigSources().clear();
     pathLookupJSONs().clear();
     truePBRDiffuseInverse().clear();
     truePBRNormalInverse().clear();
@@ -277,45 +286,19 @@ void PatcherMeshShaderTruePBR::loadStatics(const std::vector<std::filesystem::pa
         for (auto& element : jEntries) {
             entryNumber++;
 
-            // An entry of another type cannot take the defaults or the fields added below.
-            if (!element.is_object()) {
-                Logger::warn(L"Skipping entry {} of PBR json \"{}\": the entry is not an object ({})",
+            std::string skipReason;
+            auto entry = loadedEntry(std::move(element), jDefaults, config, skipReason);
+            if (!entry) {
+                Logger::warn(L"Skipping entry {} of PBR json \"{}\": {}",
                              entryNumber,
                              config.wstring(),
-                             StringUtil::utf8toUTF16(element.type_name()));
+                             StringUtil::utf8toUTF16(skipReason));
                 continue;
             }
 
-            // Merge defaults with element.
-            for (const auto& [key, value] : jDefaults.items())
-                if (!element.contains(key))
-                    element[key] = value;
-
-            // The lookup tables and the matching read these keys as strings, so the entry is skipped rather than
-            // matched in a way it does not ask for.
-            const auto nonStringKey = nonStringSelectorKey(element);
-            if (!nonStringKey.empty()) {
-                Logger::warn(L"Skipping entry {} of PBR json \"{}\": \"{}\" is not a string ({})",
-                             entryNumber,
-                             config.wstring(),
-                             StringUtil::utf8toUTF16(nonStringKey),
-                             StringUtil::utf8toUTF16(element[nonStringKey].type_name()));
-                continue;
-            }
-
-            // Preprocessing steps here.
-            if (element.contains("texture"))
-                element["match_diffuse"] = element["texture"];
-
-            element["json"] = StringUtil::utf16toUTF8(config.wstring());
-
-            // Loop through filename Fields.
-            for (const auto& field : truePBRConfigFilenameFields())
-                if (element.contains(field) && !boost::istarts_with(element[field].get<std::string>(), "\\"))
-                    element[field] = element[field].get<std::string>().insert(0, 1, '\\');
-
-            Logger::trace(L"TruePBR Config {} Loaded: {}", configOrder, StringUtil::utf8toUTF16(element.dump()));
-            truePBRConfigs()[configOrder++] = element;
+            Logger::trace(L"TruePBR Config {} Loaded: {}", configOrder, StringUtil::utf8toUTF16(entry->dump()));
+            truePBRConfigSources()[configOrder] = { .file = config, .index = entryNumber - 1 };
+            truePBRConfigs()[configOrder++] = std::move(*entry);
         }
     }
 
@@ -360,6 +343,94 @@ void PatcherMeshShaderTruePBR::loadStatics(const std::vector<std::filesystem::pa
             }
         }
     }
+}
+
+std::optional<nlohmann::json> PatcherMeshShaderTruePBR::loadedEntry(nlohmann::json entry,
+                                                                    const nlohmann::json& defaults,
+                                                                    const std::filesystem::path& config,
+                                                                    std::string& skipReason)
+{
+    // An entry of another type cannot take the defaults or the fields added below.
+    if (!entry.is_object()) {
+        skipReason = std::string("the entry is not an object (") + entry.type_name() + ")";
+        return std::nullopt;
+    }
+
+    // Merge defaults with element.
+    for (const auto& [key, value] : defaults.items())
+        if (!entry.contains(key))
+            entry[key] = value;
+
+    // The lookup tables and the matching read these keys as strings, so the entry is skipped rather than matched in a
+    // way it does not ask for.
+    const auto nonStringKey = nonStringSelectorKey(entry);
+    if (!nonStringKey.empty()) {
+        skipReason = "\"" + nonStringKey + "\" is not a string (" + entry[nonStringKey].type_name() + ")";
+        return std::nullopt;
+    }
+
+    // Preprocessing steps here.
+    if (entry.contains("texture"))
+        entry["match_diffuse"] = entry["texture"];
+
+    entry["json"] = StringUtil::utf16toUTF8(config.wstring());
+
+    // Loop through filename Fields.
+    for (const auto& field : truePBRConfigFilenameFields())
+        if (entry.contains(field) && !boost::istarts_with(entry[field].get<std::string>(), "\\"))
+            entry[field] = entry[field].get<std::string>().insert(0, 1, '\\');
+
+    return entry;
+}
+
+bool PatcherMeshShaderTruePBR::replaceEntry(size_t sequence,
+                                            nlohmann::json entry)
+{
+    auto& configs = truePBRConfigs();
+    const auto it = configs.find(sequence);
+    if (it == configs.end())
+        return false;
+
+    // The path_contains entries are matched from copies of their own.
+    if (entry.contains("path_contains"))
+        pathLookupJSONs()[sequence] = entry;
+    else
+        pathLookupJSONs().erase(sequence);
+    it->second = std::move(entry);
+    return true;
+}
+
+std::vector<size_t> PatcherMeshShaderTruePBR::matchedEntries(const PatcherMatch& match)
+{
+    std::vector<size_t> sequences;
+    if (!match.extraData)
+        return sequences;
+
+    for (const auto& [sequence, data] : *std::static_pointer_cast<EntryData>(match.extraData))
+        sequences.push_back(sequence);
+
+    return sequences;
+}
+
+std::string_view PatcherMeshShaderTruePBR::exclusiveShader(const nlohmann::json& entry)
+{
+    if (!entry.is_object())
+        return { };
+
+    for (const auto shader : exclusiveShaders) {
+        const auto it = entry.find(shader);
+        if (it == entry.end())
+            continue;
+        if (shader == "multilayer" ? it->is_boolean() && it->get<bool>() : it->is_object())
+            return shader;
+    }
+
+    return { };
+}
+
+bool PatcherMeshShaderTruePBR::isLastEntryKey(std::string_view key)
+{
+    return key == "hair" || std::ranges::find(exclusiveShaders, key) != exclusiveShaders.end();
 }
 
 auto PatcherMeshShaderTruePBR::factory() -> PatcherMeshShader::PatcherMeshShaderFactory
@@ -462,39 +533,19 @@ bool PatcherMeshShaderTruePBR::shouldApply(const PGTypes::TextureSet& oldSlots,
         match.matchedPath = json;
         match.extraData = std::make_shared<decltype(jsonData)>(jsonData);
 
-        // Loop through json data.
-        bool deleteShape = false;
-        for (const auto& [sequence, data] : jsonData) {
-            if (std::get<0>(data).contains("delete") && std::get<0>(data)["delete"].is_boolean()
-                && std::get<0>(data)["delete"].get<bool>()) {
-                // Marked for deletion, skip slot checks.
-                deleteShape = true;
-                break;
-            }
-        }
-
         // Check paths.
         bool valid = true;
-
-        if (!deleteShape) {
-            PGTypes::TextureSet newSlots = oldSlots;
-            applyPatchSlots(newSlots, match);
-            for (size_t i = 0; i < numTextureSlots; i++) {
-                if (!newSlots.at(i).empty() && !pgd->isFile(newSlots.at(i))) {
-                    // Slot does not exist.
-                    if (s_printNonExistentPaths) {
-                        Logger::warn(
-                            L"Texture \"{}\" does not exist from PBR json \"{}\" when patching mesh \"{}\" (Skipping)",
-                            newSlots.at(i),
-                            match.matchedPath,
-                            nifPath().wstring());
-                    }
-
-                    // Only invalidate if checkpaths is false.
-                    if (s_checkPaths)
-                        valid = false;
-                }
+        for (const auto& texture : missingTextures(oldSlots, match)) {
+            if (s_printNonExistentPaths) {
+                Logger::warn(L"Texture \"{}\" does not exist from PBR json \"{}\" when patching mesh \"{}\" (Skipping)",
+                             texture,
+                             match.matchedPath,
+                             nifPath().wstring());
             }
+
+            // Only invalidate if checkpaths is false.
+            if (s_checkPaths)
+                valid = false;
         }
 
         if (!valid)
@@ -738,6 +789,37 @@ void PatcherMeshShaderTruePBR::applyPatchSlots(PGTypes::TextureSet& slots,
     }
 }
 
+std::vector<std::wstring> PatcherMeshShaderTruePBR::missingTextures(const PGTypes::TextureSet& oldSlots,
+                                                                    const PatcherMatch& match,
+                                                                    const nlohmann::json* lastEntry)
+{
+    std::vector<std::wstring> missing;
+    if (!match.extraData)
+        return missing;
+
+    // The entries in the order they apply, each with its PBR prefix; an editor's last entry in place of the match's.
+    std::vector<std::pair<const nlohmann::json*, const std::wstring*>> entries;
+    for (const auto& [sequence, data] : *std::static_pointer_cast<EntryData>(match.extraData))
+        entries.emplace_back(&std::get<0>(data), &std::get<1>(data));
+    if (lastEntry && !entries.empty())
+        entries.back().first = lastEntry;
+
+    for (const auto& [entry, matchedPath] : entries)
+        if (entry->contains("delete") && (*entry)["delete"].is_boolean() && (*entry)["delete"].get<bool>())
+            return missing;
+
+    auto slots = oldSlots;
+    for (const auto& [entry, matchedPath] : entries)
+        applyOnePatchSlots(slots, *entry, *matchedPath);
+
+    auto* const pgd = PGGlobals::pgd();
+    for (const auto& slot : slots)
+        if (!slot.empty() && !pgd->isFile(slot))
+            missing.push_back(slot);
+
+    return missing;
+}
+
 void PatcherMeshShaderTruePBR::applyShader(nifly::NiShape& nifShape)
 {
     // Contrary to the other patchers, this one is generic and is not called normally other than setting for plugins,
@@ -805,6 +887,8 @@ void PatcherMeshShaderTruePBR::loadOptions(const bool& checkPaths,
     s_checkPaths = checkPaths;
     s_printNonExistentPaths = shouldPrintNonExistentPaths;
 }
+
+bool PatcherMeshShaderTruePBR::checksPaths() { return s_checkPaths; }
 
 bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
                                              nlohmann::json& truePBRData,
@@ -1174,12 +1258,10 @@ bool PatcherMeshShaderTruePBR::enableTruePBROnShape(nifly::NiShader* nifShader,
     if (truePBRData.contains("hair") && truePBRData["hair"].is_boolean() && truePBRData["hair"].get<bool>())
         isChanged |= PGNIFUtil::setShaderFlag(nifShaderBSLSP, nifly::SLSF2_BACK_LIGHTING);
 
-    // "multilayer" attribute.
-    bool enableMultiLayer = false;
-    if (truePBRData.contains("multilayer") && truePBRData["multilayer"].is_boolean()
-        && truePBRData["multilayer"].get<bool>()) {
-        enableMultiLayer = true;
-
+    // "multilayer", "glint" and "fuzz" attributes: the shader the entry turns on, the first of them it has.
+    const auto exclusive = exclusiveShader(truePBRData);
+    const bool enableMultiLayer = exclusive == "multilayer";
+    if (enableMultiLayer) {
         isChanged |= PGNIFUtil::setShaderType(nifShader, nifly::BSLSP_MULTILAYERPARALLAX);
         isChanged |= PGNIFUtil::setShaderFlag(nifShaderBSLSP, nifly::SLSF2_MULTI_LAYER_PARALLAX);
 
@@ -1238,7 +1320,7 @@ bool PatcherMeshShaderTruePBR::enableTruePBROnShape(nifly::NiShader* nifShader,
                                                         truePBRData["inner_uv_scale"].get<float>());
             isChanged |= PGNIFUtil::setShaderVec2(nifShaderBSLSP->parallaxInnerLayerTextureScale, newInnerUVScale);
         }
-    } else if (truePBRData.contains("glint") && truePBRData["glint"].is_object()) {
+    } else if (exclusive == "glint") {
         // Glint is enabled.
         const auto& glintParams = truePBRData["glint"];
 
@@ -1267,7 +1349,7 @@ bool PatcherMeshShaderTruePBR::enableTruePBROnShape(nifly::NiShader* nifShader,
             isChanged |= PGNIFUtil::setShaderFloat(nifShaderBSLSP->parallaxInnerLayerTextureScale.v,
                                                    glintParams["density_randomization"]);
         }
-    } else if (truePBRData.contains("fuzz") && truePBRData["fuzz"].is_object()) {
+    } else if (exclusive == "fuzz") {
         // Fuzz is enabled.
         const auto& fuzzParams = truePBRData["fuzz"];
 

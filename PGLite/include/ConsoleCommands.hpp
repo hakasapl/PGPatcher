@@ -3,10 +3,11 @@
 namespace PGLite {
 
 /**
- * @brief The console commands of PGLite: pgblock puts the mesh of the reference selected in the console on the mesh
- * block list of the settings, as a rule for that one mesh, and pgallow takes that rule off again. Each says in the
- * console what it did. They change the settings only: the meshes follow at the next Apply in the menu or at the next
- * game start.
+ * @brief The console commands of PGLite. pgblock puts the mesh of the reference selected in the console on the mesh
+ * block list of the settings, as a rule for that one mesh, and pgallow takes that rule off again; each says in the
+ * console what it did, and they change the settings only: the meshes follow at the next Apply in the menu or at the
+ * next game start. pgedit opens the editor (Editor) on the mesh of the selected reference, or of the reference or base
+ * whose form ID it is given.
  *
  * The commands take over no command of the game's. The console menu's ExecuteCommand callback, which its Scaleform
  * delegate calls with the line typed, is wrapped: a line whose first word is a PGLite command runs here, and every

@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -74,6 +75,21 @@ public:
 
     /// @brief Patch metadata of every patched mesh, keyed by lower case relative path.
     using MeshPatchInfo = std::map<std::filesystem::path, MeshMeta>;
+
+    /// @brief The shader match of one patchable shape, as processNIF() would apply it (shapeMatches()).
+    struct ShapeMatch {
+        uint32_t blockID = 0;
+        std::string shapeName;
+        /// @brief The 3D index plugins address the shape by.
+        unsigned index3D = 0;
+        /// @brief The texture set the shader patchers were asked about: the shape's own or the use's alternate
+        /// texture, after the pre patchers.
+        PGTypes::TextureSet slots;
+        /// @brief The winning match, before its transform (shaderTransformTo names the shader the transform turns it
+        /// into). Empty when no match of an enabled mod applies, when a pre patcher deleted the shape, and for a shape
+        /// no patcher may change (PG_IGNORE) or that cannot take a shader.
+        std::optional<PatcherUtil::ShaderPatcherMatch> winner;
+    };
 
     /// Stages of patchMeshes() that a caller may want to show separately in its progress UI.
     enum class MeshPatchStage : uint8_t { EvaluatingPreviousOutput, Patching };
@@ -314,7 +330,33 @@ public:
                                               PGTypes::TextureSet>& alternateTextures,
                            std::unordered_set<unsigned>& nonAltTexShapes);
 
+    /**
+     * @brief The winning shader match of every patchable shape of a mesh for one plugin use, picked as processNIF()
+     * picks it, without patching: the matches of the shape's texture set after the pre patchers, the first of an
+     * enabled mod. The pre patchers change the mesh as in a patch, so pass a staged copy.
+     *
+     * @param nifPath lower case relative path to the NIF file
+     * @param nif staged mesh, changed by the pre patchers
+     * @param meshUse the plugin use the matches are for
+     * @param isSinglepassMATO whether the use is a single pass material object
+     * @param modelRecordType plugin record type of the use
+     * @param alternateTextures alternate textures of the use by 3D shape index
+     * @return The patchable shapes in 3D index order, each with its winning match
+     * @throws std::runtime_error if nif is null
+     */
+    static std::vector<ShapeMatch> shapeMatches(const std::filesystem::path& nifPath,
+                                                nifly::NifFile* nif,
+                                                const PGPlugin::MeshUseAttributes& meshUse,
+                                                bool isSinglepassMATO,
+                                                const PGPlugin::ModelRecordType& modelRecordType,
+                                                const std::unordered_map<unsigned,
+                                                                         PGTypes::TextureSet>& alternateTextures);
+
 private:
+    /// @brief The winning match of a sorted match list: the first whose mod is enabled, or nothing.
+    static std::optional<PatcherUtil::ShaderPatcherMatch>
+    winningMatch(const std::vector<PatcherUtil::ShaderPatcherMatch>& matches);
+
     /**
      * @brief Patches one shape: a shader shared with other shapes is copied for it, then pre patchers, the winning
      * shader match (first enabled match of matches()) with its transform, post patchers, then the texture set is
