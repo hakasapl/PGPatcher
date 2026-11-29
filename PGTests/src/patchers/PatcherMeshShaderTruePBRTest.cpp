@@ -672,14 +672,17 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 }
 
 TEST_F(PatcherMeshShaderTruePBRTest,
-       PBRShapesLoseTheirShaderControllers)
+       PBRShapesLoseTheirEnvironmentMapScaleAndSpecularControllers)
 {
     // Controlled variables of BSLightingShaderPropertyFloatController and colors of the color controller.
     constexpr uint32_t envMapScale = 8;
+    constexpr uint32_t glossiness = 9;
+    constexpr uint32_t specularStrength = 10;
     constexpr uint32_t emissiveMultiple = 11;
     constexpr uint32_t vOffset = 22;
     constexpr uint32_t emissiveColor = 1;
     const std::vector<uint32_t> floatVariables { 0, 8, 9, 10, 11, 12, 20, 21, 22, 23 };
+    const std::vector<uint32_t> removedVariables { envMapScale, glossiness, specularStrength };
     const std::vector<uint32_t> colors { 0, 1 };
 
     TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\envmap.json",
@@ -695,25 +698,42 @@ TEST_F(PatcherMeshShaderTruePBRTest,
         ASSERT_EQ(matches.size(), 1U) << TestUtil::pathToUTF8(diffuse);
         patcher.applyPatch(patched, shape, matches[0]);
     };
+    const auto chain = [&header](const nifly::NiShader& shader) {
+        std::vector<const nifly::NiTimeController*> controllers;
+        for (const auto* controller = header.GetBlock(shader.controllerRef); controller;
+             controller = header.GetBlock(controller->nextControllerRef))
+            controllers.push_back(controller);
+        return controllers;
+    };
 
     // An environment map shape like the vanilla ghost ash pile puddles, with a controller for every value a lighting
-    // shader can animate. A PBR entry cannot animate a shader, and the game crashes loading a PBR shape that keeps the
-    // environment map scale controller.
+    // shader can animate. The game crashes loading a PBR shape that keeps the environment map scale controller, and
+    // Community Shaders reads the glossiness and specular strength as other PBR values, so those go, and the others
+    // stay in their order with their targets.
     m_shader->SetShaderType(nifly::BSLSP_ENVMAP);
     PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF1_ENVIRONMENT_MAPPING);
-    std::vector<const nifly::NiTimeController*> controllers;
-    for (const auto variable : floatVariables)
-        controllers.push_back(m_builder.addShaderFloatController(m_shape, variable));
+    std::vector<const nifly::NiTimeController*> removed;
+    std::vector<const nifly::NiTimeController*> kept;
+    for (const auto variable : floatVariables) {
+        const auto* const controller = m_builder.addShaderFloatController(m_shape, variable);
+        if (std::ranges::find(removedVariables, variable) != removedVariables.end())
+            removed.push_back(controller);
+        else
+            kept.push_back(controller);
+    }
     for (const auto color : colors)
-        controllers.push_back(m_builder.addShaderColorController(m_shape, color));
+        kept.push_back(m_builder.addShaderColorController(m_shape, color));
     const auto blocksWithControllers = header.GetNumBlocks();
     apply(*m_shape, L"textures\\a\\stone.dds");
     EXPECT_EQ(m_shader->GetShaderType(), nifly::BSLSP_DEFAULT);
     EXPECT_TRUE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_UNUSED01));
-    EXPECT_TRUE(m_shader->controllerRef.IsEmpty());
-    // The controllers are left in the file without a target or a next controller, so nothing can drive them.
+    EXPECT_EQ(chain(*m_shader), kept);
+    for (const auto* const controller : kept)
+        EXPECT_EQ(controller->targetRef.index, nif.GetBlockID(m_shader));
+    // The removed controllers are left in the file without a target or a next controller, so nothing can drive them.
     EXPECT_EQ(header.GetNumBlocks(), blocksWithControllers);
-    for (const auto* const controller : controllers) {
+    ASSERT_EQ(removed.size(), removedVariables.size());
+    for (const auto* const controller : removed) {
         EXPECT_TRUE(controller->targetRef.IsEmpty());
         EXPECT_TRUE(controller->nextControllerRef.IsEmpty());
     }
@@ -721,18 +741,23 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     // A multilayer entry makes another PBR shader type.
     auto* metal = m_builder.addShape("Metal", slots(L"textures\\c\\metal.dds"), nifly::BSLSP_ENVMAP);
     m_builder.addShaderFloatController(metal, envMapScale);
-    m_builder.addShaderFloatController(metal, vOffset);
+    const auto* const scroll = m_builder.addShaderFloatController(metal, vOffset);
+    m_builder.addShaderFloatController(metal, glossiness);
     apply(*metal, L"textures\\c\\metal.dds");
     EXPECT_EQ(m_builder.lightingShader(metal)->GetShaderType(), nifly::BSLSP_MULTILAYERPARALLAX);
-    EXPECT_TRUE(m_builder.lightingShader(metal)->controllerRef.IsEmpty());
+    EXPECT_EQ(chain(*m_builder.lightingShader(metal)), std::vector<const nifly::NiTimeController*> { scroll });
 
-    // The plain PBR shader of a plugin use, on a glow shader with a pulsing glow like the vanilla heartstones.
+    // The plain PBR shader of a plugin use, on a glow shader with a pulsing glow like the vanilla heartstones, keeps
+    // the glow.
     auto* plain = m_builder.addShape("Plain", slots(L"textures\\c\\cloth.dds"), nifly::BSLSP_GLOWMAP);
-    m_builder.addShaderFloatController(plain, emissiveMultiple);
-    m_builder.addShaderColorController(plain, emissiveColor);
+    const std::vector<const nifly::NiTimeController*> glow {
+        m_builder.addShaderFloatController(plain, emissiveMultiple),
+        m_builder.addShaderColorController(plain, emissiveColor),
+    };
+    m_builder.addShaderFloatController(plain, specularStrength);
     patcher.applyShader(*plain);
     EXPECT_EQ(m_builder.lightingShader(plain)->GetShaderType(), nifly::BSLSP_DEFAULT);
-    EXPECT_TRUE(m_builder.lightingShader(plain)->controllerRef.IsEmpty());
+    EXPECT_EQ(chain(*m_builder.lightingShader(plain)), glow);
 }
 
 TEST_F(PatcherMeshShaderTruePBRTest,

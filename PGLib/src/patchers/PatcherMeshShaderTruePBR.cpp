@@ -13,6 +13,7 @@
 #include "util/StringUtil.hpp"
 #include "util/TaskPoolRunner.hpp"
 
+#include "Animation.hpp"
 #include "BasicTypes.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
@@ -31,6 +32,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -81,6 +83,26 @@ std::string nonStringSelectorKey(const nlohmann::json& entry)
     }
 
     return { };
+}
+
+/**
+ * @brief Checks whether a shader controller has to come off a shape that is made PBR. The game crashes loading a PBR
+ * shape that keeps an environment map scale controller, and Community Shaders reads the glossiness as the specular
+ * level and the specular strength as the roughness scale. The other controllers stay.
+ */
+bool isPBRIncompatibleController(const nifly::NiTimeController& controller)
+{
+    // Values of BSLightingShaderPropertyFloatController that a PBR shader cannot be animated with.
+    constexpr uint32_t envMapScale = 8;
+    constexpr uint32_t glossiness = 9;
+    constexpr uint32_t specularStrength = 10;
+    constexpr std::array incompatibleFloatVariables { envMapScale, glossiness, specularStrength };
+
+    const auto* const floatController
+        = dynamic_cast<const nifly::BSLightingShaderPropertyFloatController*>(&controller);
+    return floatController != nullptr
+        && std::ranges::find(incompatibleFloatVariables, floatController->typeOfControlledVariable)
+        != incompatibleFloatVariables.end();
 }
 
 } // namespace
@@ -822,8 +844,8 @@ void PatcherMeshShaderTruePBR::applyShader(nifly::NiShape& nifShape)
     PGNIFUtil::clearShaderFlag(nifShaderBSLSP, nifly::SLSF1_FACEGEN_DETAIL_MAP);
     PGNIFUtil::clearShaderFlag(nifShaderBSLSP, nifly::SLSF1_FACEGEN_RGB_TINT);
 
-    // A PBR shader only takes the values its PBR entries set, and those cannot animate it.
-    PGNIFUtil::unlinkShaderControllers(*nif(), nifShape);
+    // Controllers that do not fit a PBR shader come off it.
+    PGNIFUtil::unlinkShaderControllers(*nif(), nifShape, isPBRIncompatibleController);
 }
 
 uint64_t PatcherMeshShaderTruePBR::matchExtraDataHash(const PatcherMatch& match) const
@@ -1085,11 +1107,8 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
     // Enable PBR on the shape (always on, the legacy "pbr" JSON field is ignored).
     isChanged |= enableTruePBROnShape(nifShader, nifShaderBSLSP, truePBRData, matchedPath, newSlots);
 
-    // A PBR shader only takes the values its PBR entries set, and those cannot animate it. The controllers of the other
-    // shader types do not fit it either: the game crashes on an environment map scale controller, and Community Shaders
-    // reads the glossiness, specular strength and specular color as the specular level, roughness and subsurface or
-    // coat color.
-    isChanged |= PGNIFUtil::unlinkShaderControllers(*nif(), *nifShape);
+    // Controllers that do not fit a PBR shader come off it, see isPBRIncompatibleController.
+    isChanged |= PGNIFUtil::unlinkShaderControllers(*nif(), *nifShape, isPBRIncompatibleController);
 
     return isChanged;
 }

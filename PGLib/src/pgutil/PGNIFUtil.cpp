@@ -562,24 +562,37 @@ bool PGNIFUtil::unshareShader(nifly::NifFile& nif,
 }
 
 bool PGNIFUtil::unlinkShaderControllers(nifly::NifFile& nif,
-                                        nifly::NiShape& nifShape)
+                                        nifly::NiShape& nifShape,
+                                        const std::function<bool(const nifly::NiTimeController&)>& shouldUnlink)
 {
     auto* const shader = nif.GetShader(&nifShape);
     if (!shader)
         return false;
 
-    // Every step clears the link it follows, so a broken chain that loops back to a controller ends there.
+    // The chain is built again from the controllers that stay. Every step clears the link it follows before the next
+    // controller that stays sets it again, and a broken chain that loops back to a controller ends there.
     const auto& header = nif.GetHeader();
+    std::unordered_set<uint32_t> visitedIDs;
     std::unordered_set<uint32_t> controllerIDs;
     std::vector<std::pair<uint32_t, nifly::NiTimeController*>> controllers;
+    auto* lastLink = &shader->controllerRef;
     auto controllerID = shader->controllerRef.index;
     shader->controllerRef.Clear();
     while (auto* const controller = header.GetBlock<nifly::NiTimeController>(controllerID)) {
-        if (controllerIDs.insert(controllerID).second)
-            controllers.emplace_back(controllerID, controller);
+        if (!visitedIDs.insert(controllerID).second)
+            break;
 
-        controllerID = controller->nextControllerRef.index;
+        const auto nextID = controller->nextControllerRef.index;
         controller->nextControllerRef.Clear();
+        if (shouldUnlink(*controller)) {
+            controllerIDs.insert(controllerID);
+            controllers.emplace_back(controllerID, controller);
+        } else {
+            lastLink->index = controllerID;
+            lastLink = &controller->nextControllerRef;
+        }
+
+        controllerID = nextID;
     }
 
     if (controllers.empty())
