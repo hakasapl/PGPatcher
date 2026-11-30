@@ -734,11 +734,19 @@ void DialogModConflictView::populateMatchList(const std::filesystem::path& meshP
     else if (PGGlobals::isPGMMSet())
         modPriorityList = PGGlobals::pgmm()->modsByPriority();
     PGPatcher::sortMatches(matches, modPriorityList);
-    int topVisibleMatchIdx = -1;
+
+    // The winner is the first match of an enabled mod, as patching chooses it: a disabled mod keeps its place in the
+    // order, so with disabled mods shown one can be listed above the winner.
+    int winningMatchIdx = -1;
     if (m_selectedPluginUseIdx >= 0) {
         for (size_t i = 0; i < matches.size(); ++i) {
-            if (isMatchVisible(matches.at(i))) {
-                topVisibleMatchIdx = static_cast<int>(i);
+            const auto& mod = matches.at(i).mod;
+            if (!mod)
+                continue;
+
+            const std::shared_lock lock(mod->mutex);
+            if (mod->isEnabled) {
+                winningMatchIdx = static_cast<int>(i);
                 break;
             }
         }
@@ -777,21 +785,11 @@ void DialogModConflictView::populateMatchList(const std::filesystem::path& meshP
             m_matchListCtrl->SetItemImage(row, warningIconImageIndex);
         m_matchRowTooltips.push_back(std::move(warningTooltip));
 
-        // Highlight the top displayed row (winner after filtering/visibility rules).
-        if (std::cmp_equal(i, topVisibleMatchIdx)) {
-            // Only highlight if the mod is enabled.
-            bool shouldHighlight = (match.mod != nullptr);
-            if (shouldHighlight) {
-                const std::shared_lock lock(match.mod->mutex);
-                shouldHighlight = match.mod->isEnabled;
-            }
-
-            if (shouldHighlight) {
-                m_matchListCtrl->SetItemBackgroundColour(row, s_winningMatchColor);
-                m_matchListCtrl->SetItemTextColour(row, *wxBLACK);
-                continue; // Only continue if we actually highlighted
-            }
-            // If disabled, fall through to apply gray color.
+        // Highlight the winning row.
+        if (std::cmp_equal(i, winningMatchIdx)) {
+            m_matchListCtrl->SetItemBackgroundColour(row, s_winningMatchColor);
+            m_matchListCtrl->SetItemTextColour(row, *wxBLACK);
+            continue;
         }
 
         // Gray out disabled mods and untracked/vanilla sources.

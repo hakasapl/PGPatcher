@@ -33,6 +33,7 @@ private:
     wxButton* m_rerunPatchingButton = nullptr; /** Re-run patching button */
     wxCheckBox* m_checkBoxMO2 = nullptr; /** Checkbox to use MO2 loose file order */
     wxCheckBox* m_checkBoxHighlightNewMods = nullptr; /** Checkbox to highlight mods PG is seeing for the first time */
+    wxCheckBox* m_checkBoxOnlyEnabledMods = nullptr; /** Checkbox to hide the disabled mods */
     wxTextCtrl* m_searchCtrl = nullptr; /** Search box used to quickly find mods by name */
 
     struct CachedModRow {
@@ -224,6 +225,13 @@ private:
     void onHighlightNewModsChange(wxCommandEvent& event);
 
     /**
+     * @brief Event handler that triggers when the "Only Show Enabled Mods" checkbox is changed
+     *
+     * @param event wxWidgets event object
+     */
+    void onOnlyShowEnabledModsChange(wxCommandEvent& event);
+
+    /**
      * @brief Open a modeless conflict view dialog and track it for live updates.
      */
     void openConflictView(const std::unordered_set<std::wstring>& selectedMods,
@@ -235,8 +243,8 @@ private:
     void refreshConflictViews();
 
     /**
-     * @brief Build a mod priority list from the current live (unsaved) list state.
-     *        Enabled mods appear first in visual order, disabled mods after.
+     * @brief Build a mod priority list from the current live (unsaved) list state: every mod in visual order, enabled
+     * or not.
      */
     [[nodiscard]] std::vector<std::shared_ptr<PGModManager::Mod>> liveModPriorityList() const;
 
@@ -288,8 +296,8 @@ private:
     void restoreSavedModStates();
 
     /**
-     * @brief Fills the list control with the given mod list: enabled mods first, the cutoff line, then disabled mods.
-     * Mods without shaders and without meshes are left out
+     * @brief Fills the list control with the given mod list in its order, enabled and disabled mods alike. Mods without
+     * shaders and without meshes are left out
      *
      * @param modList List of mods to fill the list control with
      * @param autoEnable If true, will autoenable any disabled mods that have shaders other than ShapeShader::None
@@ -321,17 +329,46 @@ private:
     [[nodiscard]] wxString activeSearchTerm() const;
 
     /**
-     * @brief Returns ordered view of cached rows: enabled rows first, disabled rows second.
-     *
-     * @return Vector of pointers to cached rows in display order.
+     * @brief Returns whether the "Only Show Enabled Mods" checkbox hides the disabled mods.
      */
-    [[nodiscard]] std::vector<const CachedModRow*> orderedCachedRows() const;
+    [[nodiscard]] bool shouldShowOnlyEnabledMods() const;
 
     /**
-     * @brief Reorders the full cached enabled list for a move-top or move-bottom action while search is active.
+     * @brief Returns whether the list control can leave cached rows out: a search term is typed or only the enabled
+     * mods are shown.
+     */
+    [[nodiscard]] bool isListFiltered() const;
+
+    /**
+     * @brief Returns the names of the selected rows of the list control, in display order.
+     */
+    [[nodiscard]] std::vector<std::wstring> selectedModNames() const;
+
+    /**
+     * @brief Selects the rows of the list control with the given names and no others.
+     *
+     * @param modNames Names of the mods to select
+     */
+    void selectMods(const std::vector<std::wstring>& modNames);
+
+    /**
+     * @brief Moves the given mods of the full cached list right above or right below the mod they were dropped on,
+     * in their order; every other row keeps its order. The rows the list control leaves out stay where they are, next
+     * to the mods they were next to. Mods dropped on one of themselves gather where that one is.
+     *
+     * @param movedModNames Names of the mods that move
+     * @param anchorModName Name of the mod they were dropped on
+     * @param isAfterAnchor true to place them right below that mod, false for right above it
+     */
+    void moveCachedRowsNextTo(const std::vector<std::wstring>& movedModNames,
+                              const std::wstring& anchorModName,
+                              bool isAfterAnchor);
+
+    /**
+     * @brief Reorders the full cached list for a move-top or move-bottom action while search is active.
      *
      * @param selectedModNames Selected visible mod names in display order
-     * @param moveToTop true to move to top of enabled rows, false to move to bottom of enabled rows
+     * @param moveToTop true to move to the top of the list, false to move to the bottom
      */
     void reorderCachedRowsFromFilteredMove(const std::vector<std::wstring>& selectedModNames,
                                            bool moveToTop);

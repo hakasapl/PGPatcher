@@ -841,16 +841,13 @@ void PGModManager::updateStateFromModlist(bool useDefaultOrder) const
         if (!modEntry->shaders.empty() || modEntry->hasMeshes)
             displayedMods.push_back(modEntry);
 
-    // Rebuild ordering to enabled-first while preserving relative order within each group.
-    std::ranges::stable_partition(displayedMods, [](const auto& modEntry) { return modEntry->isEnabled; });
-
+    // A disabled mod keeps its place in the order and is numbered like the enabled ones: patching passes over its
+    // matches, so it decides nothing until it is enabled again where it stands.
     const int modCount = static_cast<int>(displayedMods.size());
     for (int orderedIndex = 0; orderedIndex < modCount; ++orderedIndex) {
         const auto& modEntry = displayedMods.at(static_cast<size_t>(orderedIndex));
-        if (modEntry->isEnabled) {
-            const std::unique_lock<std::shared_mutex> modLock(modEntry->mutex);
-            modEntry->priority = modCount - orderedIndex;
-        }
+        const std::unique_lock<std::shared_mutex> modLock(modEntry->mutex);
+        modEntry->priority = modCount - orderedIndex;
     }
 }
 

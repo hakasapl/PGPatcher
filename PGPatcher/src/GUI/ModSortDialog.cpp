@@ -191,11 +191,18 @@ ModSortDialog::ModSortDialog(wxWindow* parent)
     searchSizer->Add(m_searchCtrl, 1, wxEXPAND, 0);
     mainSizer->Add(searchSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
 
-    // Add "Highlight New Mods" checkbox below the search bar.
+    // Add "Highlight New Mods" and "Only Show Enabled Mods" checkboxes below the search bar.
+    auto* viewOptionsSizer = new wxBoxSizer(wxHORIZONTAL);
     m_checkBoxHighlightNewMods = new wxCheckBox(this, wxID_ANY, pgTr("conflictManager.highlightNewMods.label"));
     m_checkBoxHighlightNewMods->SetToolTip(pgTr("conflictManager.highlightNewMods.tooltip"));
     m_checkBoxHighlightNewMods->Bind(wxEVT_CHECKBOX, &ModSortDialog::onHighlightNewModsChange, this);
-    mainSizer->Add(m_checkBoxHighlightNewMods, 0, wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
+    viewOptionsSizer->Add(m_checkBoxHighlightNewMods, 0, wxRIGHT, defaultBorder);
+
+    m_checkBoxOnlyEnabledMods = new wxCheckBox(this, wxID_ANY, pgTr("conflictManager.onlyShowEnabledMods.label"));
+    m_checkBoxOnlyEnabledMods->SetToolTip(pgTr("conflictManager.onlyShowEnabledMods.tooltip"));
+    m_checkBoxOnlyEnabledMods->Bind(wxEVT_CHECKBOX, &ModSortDialog::onOnlyShowEnabledModsChange, this);
+    viewOptionsSizer->Add(m_checkBoxOnlyEnabledMods, 0, 0, 0);
+    mainSizer->Add(viewOptionsSizer, 0, wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
 
     // FONT for rects.
     wxFont rectFont = GetFont(); // start with current font
@@ -375,58 +382,47 @@ void ModSortDialog::onItemActivated(wxListEvent& event)
 
 void ModSortDialog::onItemDragged(PGCheckedDragListCtrlEvtItemDragged& event)
 {
-    if (!activeSearchTerm().IsEmpty()) {
-        syncCacheFromListCtrl();
+    // A list that shows every row is the full order as moved. A filtered one is a part of it: the moved mods go right
+    // above or right below the mod they were dropped on, the hidden rows staying where they are, and a move to the top
+    // or the bottom goes to the top or the bottom of the full list.
+    syncCacheFromListCtrl();
 
-        std::vector<std::wstring> selectedModNames;
-        long selectedIdx = -1;
-        while ((selectedIdx = m_listCtrl->GetNextItem(selectedIdx, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED))
-               != wxNOT_FOUND) {
-            selectedModNames.push_back(m_listCtrl->GetItemText(selectedIdx, 0).ToStdWstring());
-        }
+    if (isListFiltered()) {
+        const auto movedModNames = selectedModNames();
+        if (!movedModNames.empty()) {
+            if (event.anchorText().IsEmpty()) {
+                const bool shouldMoveToTop = event.newPosition() == 0;
+                reorderCachedRowsFromFilteredMove(movedModNames, shouldMoveToTop);
+            } else {
+                moveCachedRowsNextTo(movedModNames, event.anchorText().ToStdWstring(), event.isAfterAnchor());
+            }
 
-        if (!selectedModNames.empty()) {
-            const bool shouldMoveToTop = event.newPosition() == 0;
-            reorderCachedRowsFromFilteredMove(selectedModNames, shouldMoveToTop);
             rebuildListCtrlFromCache();
+            selectMods(movedModNames);
         }
-
-        updateModStatesLive();
-        event.Skip();
-        return;
     }
 
-    syncCacheFromListCtrl();
     updateModStatesLive();
     event.Skip();
 }
 
 void ModSortDialog::onItemChecked(PGCheckedDragListCtrlEvtItemChecked& event)
 {
-    // Check if lock mo2 order is on.
-    if (m_checkBoxMO2 && m_checkBoxMO2->IsChecked()) {
-        // Persist the just-updated visible check/ignore state before we rebuild from MO2 order.
-        syncCacheFromListCtrl();
+    // A checked or unchecked mod stays where it is, so the order (the MO2 order when it is locked) is kept as it is.
+    syncCacheFromListCtrl();
 
-        // Save scroll position before any list operations reset it, then wrap the entire
-        // rebuild sequence in a single Freeze/Thaw so the intermediate full-list state
-        // (from fillListCtrl inside setMO2LooseFileOrderCheckboxState) is never painted.
-        const long topItem = m_listCtrl->GetTopItem();
-        m_listCtrl->Freeze();
-
-        // Reset indices to MO2 state for enabled items.
-        setMO2LooseFileOrderCheckboxState();
-        rebuildCacheFromListCtrl();
-        rebuildListCtrlFromCache();
-
-        m_listCtrl->Thaw();
-
-        if (topItem > 0 && topItem < m_listCtrl->GetItemCount()) {
-            m_listCtrl->EnsureVisible(m_listCtrl->GetItemCount() - 1);
-            m_listCtrl->EnsureVisible(topItem);
+    // A mod disabled while only the enabled mods are shown leaves the list.
+    if (shouldShowOnlyEnabledMods()) {
+        bool isAnyShownModDisabled = false;
+        for (long i = 0; i < m_listCtrl->GetItemCount(); ++i) {
+            if (!m_listCtrl->isChecked(i)) {
+                isAnyShownModDisabled = true;
+                break;
+            }
         }
-    } else {
-        syncCacheFromListCtrl();
+
+        if (isAnyShownModDisabled)
+            rebuildListCtrlFromCache();
     }
 
     updateModStatesLive();
@@ -559,21 +555,11 @@ std::vector<std::shared_ptr<PGModManager::Mod>> ModSortDialog::liveModPriorityLi
     std::vector<std::shared_ptr<PGModManager::Mod>> result;
     result.reserve(m_cachedRows.size());
 
-    // Enabled mods first, in visual order.
+    // Every mod in visual order, enabled or not.
     for (const auto& row : m_cachedRows) {
-        if (row.isChecked) {
-            auto mod = pgmm->mod(row.modName);
-            if (mod)
-                result.push_back(std::move(mod));
-        }
-    }
-    // Disabled mods after, in visual order.
-    for (const auto& row : m_cachedRows) {
-        if (!row.isChecked) {
-            auto mod = pgmm->mod(row.modName);
-            if (mod)
-                result.push_back(std::move(mod));
-        }
+        auto mod = pgmm->mod(row.modName);
+        if (mod)
+            result.push_back(std::move(mod));
     }
     return result;
 }
@@ -634,14 +620,13 @@ void ModSortDialog::onUseMO2LooseFileOrderChange(wxCommandEvent& event)
 {
     syncCacheFromListCtrl();
 
-    const bool isSearchActive = !activeSearchTerm().IsEmpty();
     const bool mo2Locked = (m_checkBoxMO2 != nullptr && m_checkBoxMO2->IsChecked());
 
     setMO2LooseFileOrderCheckboxState();
 
-    // Only rebuild cache directly from the list when the list is full/unfiltered.
-    // Rebuilding from a filtered search view would drop hidden rows and corrupt states.
-    if (!isSearchActive || mo2Locked)
+    // Only rebuild cache directly from the list when the list is full/unfiltered (locking fills it with every mod).
+    // Rebuilding from a filtered view would drop hidden rows and corrupt states.
+    if (!isListFiltered() || mo2Locked)
         rebuildCacheFromListCtrl();
 
     rebuildListCtrlFromCache();
@@ -661,6 +646,15 @@ void ModSortDialog::onHighlightNewModsChange(wxCommandEvent& event)
 {
     // Reapplies base colors, new-mod highlights, and conflict highlights for the current selection.
     highlightConflictingItems();
+
+    event.Skip();
+}
+
+void ModSortDialog::onOnlyShowEnabledModsChange(wxCommandEvent& event)
+{
+    // The cache holds every mod, so the list is rebuilt from it with or without the disabled ones.
+    syncCacheFromListCtrl();
+    rebuildListCtrlFromCache();
 
     event.Skip();
 }
@@ -794,14 +788,12 @@ void ModSortDialog::updateMods()
 {
     syncCacheFromListCtrl();
 
-    // Reconstruct full visual order: enabled rows first, disabled rows second, both stable by cached order.
-    const auto orderedRows = orderedCachedRows();
-
-    // Loop through each cached element and update the mod manager directory.
+    // Loop through each cached element and update the mod manager directory. Every mod gets the priority of its row,
+    // a disabled one too, so it keeps its place.
     const auto* pgmm = PGGlobals::pgmm();
-    const int itemCount = static_cast<int>(orderedRows.size());
+    const int itemCount = static_cast<int>(m_cachedRows.size());
     for (int i = 0; i < itemCount; ++i) {
-        const auto& row = *orderedRows.at(static_cast<size_t>(i));
+        const auto& row = m_cachedRows.at(static_cast<size_t>(i));
         const auto mod = pgmm->mod(row.modName);
         if (!mod)
             continue;
@@ -809,10 +801,7 @@ void ModSortDialog::updateMods()
         // Acquire lock to prevent data race with conflict viewer reading these fields.
         const std::unique_lock lock(mod->mutex);
         mod->isEnabled = row.isChecked;
-
-        if (mod->isEnabled)
-            mod->priority = itemCount - i;
-
+        mod->priority = itemCount - i;
         mod->areMeshesIgnored = row.areMeshesIgnored;
     }
 
@@ -845,14 +834,11 @@ void ModSortDialog::updateModStatesLive()
     // This allows real-time reflection of changes in the conflict viewer without requiring Apply.
     syncCacheFromListCtrl();
 
-    // Reconstruct full visual order: enabled rows first, disabled rows second, both stable by cached order.
-    const auto orderedRows = orderedCachedRows();
-
-    // Loop through each cached element and update the mod manager directory.
+    // Loop through each cached element and update the mod manager directory, as updateMods() does.
     const auto* pgmm = PGGlobals::pgmm();
-    const int itemCount = static_cast<int>(orderedRows.size());
+    const int itemCount = static_cast<int>(m_cachedRows.size());
     for (int i = 0; i < itemCount; ++i) {
-        const auto& row = *orderedRows.at(static_cast<size_t>(i));
+        const auto& row = m_cachedRows.at(static_cast<size_t>(i));
         const auto mod = pgmm->mod(row.modName);
         if (!mod)
             continue;
@@ -860,10 +846,7 @@ void ModSortDialog::updateModStatesLive()
         // Aquire lock.
         const std::unique_lock lock(mod->mutex);
         mod->isEnabled = row.isChecked;
-
-        if (mod->isEnabled)
-            mod->priority = itemCount - i;
-
+        mod->priority = itemCount - i;
         mod->areMeshesIgnored = row.areMeshesIgnored;
     }
 
@@ -902,8 +885,6 @@ void ModSortDialog::fillListCtrl(const std::vector<std::shared_ptr<PGModManager:
     m_listCtrl->Freeze();
     m_listCtrl->DeleteAllItems();
 
-    std::vector<std::shared_ptr<PGModManager::Mod>> disabledMods;
-
     long listIdx = 0;
 
     for (const auto& mod : modList) {
@@ -934,49 +915,19 @@ void ModSortDialog::fillListCtrl(const std::vector<std::shared_ptr<PGModManager:
                 modEnabled = true;
         }
 
-        if (!modEnabled) {
-            disabledMods.push_back(mod);
-            continue;
-        }
-
-        // Anything past this point the mod is assumed to be enabled.
-
+        // A disabled mod stays at its place in the list, unchecked.
         const long index = m_listCtrl->InsertItem(listIdx, mod->name);
 
         // Shader Column.
         m_listCtrl->SetItem(index, 1, constructShaderString(shaders));
 
         // Enable checkbox.
-        m_listCtrl->check(index, true);
+        m_listCtrl->check(index, modEnabled);
 
         // Set ignore meshes checkbox.
         if ((shouldPreserveChecks && currentlyIgnoredMeshMods.contains(mod->name))
             || (!shouldPreserveChecks && mod->areMeshesIgnored)) {
-            // If preserving checks and mod is disabled but was previously ignoring meshes, keep it ignoring meshes.
-            m_listCtrl->ignoreMeshes(index, true);
-        }
-
-        // Iterate listIdx.
-        listIdx++;
-    }
-
-    // Set cutoff line.
-    m_listCtrl->setCutoffLine(listIdx);
-
-    // Loop through inactive mods.
-    for (const auto& mod : disabledMods) {
-        const long index = m_listCtrl->InsertItem(listIdx, mod->name);
-
-        // Shader Column.
-        m_listCtrl->SetItem(index, 1, constructShaderString(mod->shaders));
-
-        // Disable checkbox.
-        m_listCtrl->check(index, false);
-
-        // Set ignore meshes checkbox.
-        if ((shouldPreserveChecks && currentlyIgnoredMeshMods.contains(mod->name))
-            || (!shouldPreserveChecks && mod->areMeshesIgnored)) {
-            // If preserving checks and mod is disabled but was previously ignoring meshes, keep it ignoring meshes.
+            // If preserving checks and the mod was previously ignoring meshes, keep it ignoring meshes.
             m_listCtrl->ignoreMeshes(index, true);
         }
 
@@ -1058,17 +1009,21 @@ void ModSortDialog::syncCacheFromListCtrl()
         return;
     }
 
-    // Filtered mode: dragging is disabled during search, so the visible order cannot diverge from the
-    // cached order. State has already been merged above; no reordering is needed.
+    // Filtered mode: the visible rows are a part of the list, which says nothing of where the hidden rows go. A move
+    // in it is applied to the cache by onItemDragged(), so only the state is merged here.
 }
 
 void ModSortDialog::rebuildListCtrlFromCache()
 {
     const wxString searchTerm = activeSearchTerm();
+    const bool isOnlyShowingEnabledMods = shouldShowOnlyEnabledMods();
     std::vector<const CachedModRow*> matchingRows;
     matchingRows.reserve(m_cachedRows.size());
 
     for (const auto& row : m_cachedRows) {
+        if (isOnlyShowingEnabledMods && !row.isChecked)
+            continue;
+
         if (searchTerm.IsEmpty()) {
             matchingRows.push_back(&row);
             continue;
@@ -1079,37 +1034,15 @@ void ModSortDialog::rebuildListCtrlFromCache()
             matchingRows.push_back(&row);
     }
 
-    std::vector<const CachedModRow*> activeRows;
-    std::vector<const CachedModRow*> inactiveRows;
-    activeRows.reserve(matchingRows.size());
-    inactiveRows.reserve(matchingRows.size());
-
-    for (const auto* row : matchingRows)
-        if (row->isChecked)
-            activeRows.push_back(row);
-        else
-            inactiveRows.push_back(row);
-
     const long savedTopItem = m_listCtrl->GetTopItem();
     m_listCtrl->Freeze();
     m_listCtrl->DeleteAllItems();
 
     long index = 0;
-    for (const auto* row : activeRows) {
+    for (const auto* row : matchingRows) {
         const long insertedIndex = m_listCtrl->InsertItem(index, row->modName);
         m_listCtrl->SetItem(insertedIndex, 1, row->shaderString);
-        m_listCtrl->check(insertedIndex, true);
-        m_listCtrl->ignoreMeshes(insertedIndex, row->areMeshesIgnored);
-
-        ++index;
-    }
-
-    m_listCtrl->setCutoffLine(static_cast<int>(activeRows.size()));
-
-    for (const auto* row : inactiveRows) {
-        const long insertedIndex = m_listCtrl->InsertItem(index, row->modName);
-        m_listCtrl->SetItem(insertedIndex, 1, row->shaderString);
-        m_listCtrl->check(insertedIndex, false);
+        m_listCtrl->check(insertedIndex, row->isChecked);
         m_listCtrl->ignoreMeshes(insertedIndex, row->areMeshesIgnored);
 
         ++index;
@@ -1144,19 +1077,70 @@ wxString ModSortDialog::activeSearchTerm() const
     return term.Lower();
 }
 
-auto ModSortDialog::orderedCachedRows() const -> std::vector<const CachedModRow*>
+bool ModSortDialog::shouldShowOnlyEnabledMods() const
 {
-    std::vector<const CachedModRow*> orderedRows;
-    orderedRows.reserve(m_cachedRows.size());
+    return m_checkBoxOnlyEnabledMods != nullptr && m_checkBoxOnlyEnabledMods->IsChecked();
+}
 
-    for (const auto& row : m_cachedRows)
-        if (row.isChecked)
-            orderedRows.push_back(&row);
-    for (const auto& row : m_cachedRows)
-        if (!row.isChecked)
-            orderedRows.push_back(&row);
+bool ModSortDialog::isListFiltered() const { return !activeSearchTerm().IsEmpty() || shouldShowOnlyEnabledMods(); }
 
-    return orderedRows;
+std::vector<std::wstring> ModSortDialog::selectedModNames() const
+{
+    std::vector<std::wstring> modNames;
+    long selectedIdx = -1;
+    while ((selectedIdx = m_listCtrl->GetNextItem(selectedIdx, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)) != wxNOT_FOUND)
+        modNames.push_back(m_listCtrl->GetItemText(selectedIdx, 0).ToStdWstring());
+
+    return modNames;
+}
+
+void ModSortDialog::selectMods(const std::vector<std::wstring>& modNames)
+{
+    const std::unordered_set<std::wstring> modsToSelect(modNames.begin(), modNames.end());
+    for (long i = 0; i < m_listCtrl->GetItemCount(); ++i) {
+        const bool shouldSelect = modsToSelect.contains(m_listCtrl->GetItemText(i, 0).ToStdWstring());
+        m_listCtrl->SetItemState(i, shouldSelect ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+    }
+}
+
+void ModSortDialog::moveCachedRowsNextTo(const std::vector<std::wstring>& movedModNames,
+                                         const std::wstring& anchorModName,
+                                         bool isAfterAnchor)
+{
+    const std::unordered_set<std::wstring> movedMods(movedModNames.begin(), movedModNames.end());
+    const bool isAnchorKnown = std::ranges::any_of(
+        m_cachedRows, [&anchorModName](const CachedModRow& row) { return row.modName == anchorModName; });
+    if (movedMods.empty() || !isAnchorKnown)
+        return;
+
+    // The moved rows keep the order they have in the list.
+    std::vector<CachedModRow> movedRows;
+    movedRows.reserve(movedMods.size());
+    for (const auto& row : m_cachedRows)
+        if (movedMods.contains(row.modName))
+            movedRows.push_back(row);
+
+    // Every other row keeps its place; the moved ones go in at the anchor, which is one of them when the mods were
+    // dropped on themselves.
+    std::vector<CachedModRow> reorderedRows;
+    reorderedRows.reserve(m_cachedRows.size());
+    for (const auto& row : m_cachedRows) {
+        const bool isMoved = movedMods.contains(row.modName);
+        if (row.modName != anchorModName) {
+            if (!isMoved)
+                reorderedRows.push_back(row);
+            continue;
+        }
+
+        if (!isAfterAnchor)
+            reorderedRows.insert(reorderedRows.end(), movedRows.begin(), movedRows.end());
+        if (!isMoved)
+            reorderedRows.push_back(row);
+        if (isAfterAnchor)
+            reorderedRows.insert(reorderedRows.end(), movedRows.begin(), movedRows.end());
+    }
+
+    m_cachedRows = std::move(reorderedRows);
 }
 
 void ModSortDialog::reorderCachedRowsFromFilteredMove(const std::vector<std::wstring>& selectedModNames,
@@ -1167,37 +1151,29 @@ void ModSortDialog::reorderCachedRowsFromFilteredMove(const std::vector<std::wst
 
     const std::unordered_set<std::wstring> selectedMods(selectedModNames.begin(), selectedModNames.end());
 
-    std::vector<CachedModRow> selectedEnabledRows;
-    std::vector<CachedModRow> unselectedEnabledRows;
-    std::vector<CachedModRow> disabledRows;
-    selectedEnabledRows.reserve(selectedMods.size());
-    unselectedEnabledRows.reserve(m_cachedRows.size());
-    disabledRows.reserve(m_cachedRows.size());
+    // The selected rows go to the top or the bottom of the whole list, enabled or not, and keep their order.
+    std::vector<CachedModRow> selectedRows;
+    std::vector<CachedModRow> unselectedRows;
+    selectedRows.reserve(selectedMods.size());
+    unselectedRows.reserve(m_cachedRows.size());
 
-    for (const auto& row : m_cachedRows) {
-        if (!row.isChecked) {
-            disabledRows.push_back(row);
-            continue;
-        }
-
+    for (const auto& row : m_cachedRows)
         if (selectedMods.contains(row.modName))
-            selectedEnabledRows.push_back(row);
+            selectedRows.push_back(row);
         else
-            unselectedEnabledRows.push_back(row);
-    }
+            unselectedRows.push_back(row);
 
     std::vector<CachedModRow> reorderedRows;
     reorderedRows.reserve(m_cachedRows.size());
 
     if (moveToTop) {
-        reorderedRows.insert(reorderedRows.end(), selectedEnabledRows.begin(), selectedEnabledRows.end());
-        reorderedRows.insert(reorderedRows.end(), unselectedEnabledRows.begin(), unselectedEnabledRows.end());
+        reorderedRows.insert(reorderedRows.end(), selectedRows.begin(), selectedRows.end());
+        reorderedRows.insert(reorderedRows.end(), unselectedRows.begin(), unselectedRows.end());
     } else {
-        reorderedRows.insert(reorderedRows.end(), unselectedEnabledRows.begin(), unselectedEnabledRows.end());
-        reorderedRows.insert(reorderedRows.end(), selectedEnabledRows.begin(), selectedEnabledRows.end());
+        reorderedRows.insert(reorderedRows.end(), unselectedRows.begin(), unselectedRows.end());
+        reorderedRows.insert(reorderedRows.end(), selectedRows.begin(), selectedRows.end());
     }
 
-    reorderedRows.insert(reorderedRows.end(), disabledRows.begin(), disabledRows.end());
     m_cachedRows = std::move(reorderedRows);
 }
 
@@ -1205,14 +1181,11 @@ bool ModSortDialog::hasUnsavedChanges()
 {
     syncCacheFromListCtrl();
 
-    // Reconstruct full visual order: enabled rows first, disabled rows second, both stable by cached order.
-    const auto orderedRows = orderedCachedRows();
-
     // Compare cached UI state against the saved state. The mods themselves follow the list live (for the conflict
     // viewer), so they cannot tell what changed.
-    const int itemCount = static_cast<int>(orderedRows.size());
+    const int itemCount = static_cast<int>(m_cachedRows.size());
     for (int i = 0; i < itemCount; ++i) {
-        const auto& row = *orderedRows.at(static_cast<size_t>(i));
+        const auto& row = m_cachedRows.at(static_cast<size_t>(i));
         const auto savedIt = m_savedModStates.find(row.modName);
         if (savedIt == m_savedModStates.end())
             return true;
@@ -1221,7 +1194,7 @@ bool ModSortDialog::hasUnsavedChanges()
         if (saved.isEnabled != row.isChecked)
             return true;
 
-        if (saved.isEnabled && saved.priority != itemCount - i)
+        if (saved.priority != itemCount - i)
             return true;
 
         if (saved.areMeshesIgnored != row.areMeshesIgnored)

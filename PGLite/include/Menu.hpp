@@ -223,15 +223,21 @@ private:
     /// @brief Draws the mods a drag moves into the drag source's tooltip; called inside BeginDragDropSource().
     void drawDragGhost(std::size_t draggedRow) const;
 
+    /// @brief Whether the list shows a row: every row, or the enabled ones alone when only those are shown.
+    [[nodiscard]] bool isModShown(const ModRow& row) const;
+
     /**
-     * @brief Moves the mods of a drag to a gap between the rows, in their order; every other row keeps its order.
+     * @brief Moves the mods of a drag right above or right below the row they were dropped on, in their order; every
+     * other row keeps its order, so a hidden row next to that one is pushed along.
      *
      * @param draggedRow The row the drag started on.
-     * @param gap The row the mods go before, the row count for the end of the list.
+     * @param anchorRow The row the mods were dropped on.
+     * @param isAfterAnchor Whether the mods go right below that row (its bottom half) rather than right above it.
      * @return The new index of every row, by its index before the move.
      */
     std::vector<std::size_t> moveMods(std::size_t draggedRow,
-                                      std::size_t gap);
+                                      std::size_t anchorRow,
+                                      bool isAfterAnchor);
 
     /**
      * @brief Scrolls the mod list while a drag holds the cursor near its top or bottom edge or past it, faster the
@@ -349,6 +355,8 @@ private:
     std::vector<std::string> m_blockList;
     std::vector<TextureRule> m_textureRules;
     std::vector<ModRow> m_mods;
+    /// @brief Whether the mod list hides the disabled mods, a view of the list that Apply and Discard leave as it is.
+    bool m_shouldShowOnlyEnabledMods = false;
     /// @brief The part of a pixel the mod list's autoscroll has not scrolled yet; scrolling moves whole pixels.
     float m_autoscrollCarry = 0;
     std::string m_modListSignature;

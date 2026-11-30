@@ -287,6 +287,10 @@
       "label": "Highlight New Mods",
       "tooltip": "Highlight mods that PGPatcher is seeing for the first time"
     },
+    "onlyShowEnabledMods": {
+      "label": "Only Show Enabled Mods",
+      "tooltip": "Hide disabled mods. Mods you move go right above or below the mod you drop them on; hidden mods keep their place."
+    },
     "winningModsOnTop": "Winning Mods on Top",
     "losingModsOnBottom": "Losing Mods on Bottom",
     "restoreDefaultOrder": {

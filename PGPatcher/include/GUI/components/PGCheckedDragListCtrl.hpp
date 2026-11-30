@@ -11,9 +11,9 @@
 /**
  * @brief wxListCtrl with a checkbox per row and drag-and-drop reordering.
  *
- * The rows above the cutoff line are the checked ones and the only ones that can be dragged or moved; checking a row
- * moves it to just above the line, unchecking moves it below. Rows can also be marked as meshes ignored (struck
- * through). Fires pgEVT_CDLC_ITEM_CHECKED, pgEVT_CDLC_ITEM_DRAGGED and pgEVT_CDLC_MESHES_IGNORED_CHANGED.
+ * Every row can be dragged or moved, checked or not, and checking a row leaves it where it is. Rows can also be marked
+ * as meshes ignored (struck through). Fires pgEVT_CDLC_ITEM_CHECKED, pgEVT_CDLC_ITEM_DRAGGED and
+ * pgEVT_CDLC_MESHES_IGNORED_CHANGED.
  */
 class PGCheckedDragListCtrl : public wxListCtrl {
 private:
@@ -41,10 +41,10 @@ private:
     };
 
     int m_targetLineIndex = -1; /** Stores the index of the element where an element is being dropped */
+    long m_dropAnchorIndex = -1; /** Item under the cursor that the dragged items go next to */
+    bool m_isDropAfterAnchor = false; /** True if the cursor is on the bottom half of that item */
     std::vector<Row> m_draggedRows; /** Stores rows currently being dragged */
     PGCheckedDragListCtrlGhostWindow* m_ghost { nullptr }; /** Ghost frame for render while dragging */
-
-    int m_cutoffLine = -1; /** Cutoff line, below which dragging is disabled */
 
 public:
     /**
@@ -108,20 +108,6 @@ public:
      * @return false if not ignored
      */
     [[nodiscard]] bool areMeshesIgnored(long item) const;
-
-    /**
-     * @brief Set the cutoff line
-     *
-     * @param index index of the first row below the cutoff line (-1 to disable cutoff)
-     */
-    void setCutoffLine(int index);
-
-    /**
-     * @brief Get the cutoff line
-     *
-     * @return int index of the first row below the cutoff line (-1 if disabled)
-     */
-    [[nodiscard]] int cutoffLine() const;
 
     /**
      * @brief Set whether rows can be dragged
@@ -205,7 +191,7 @@ private:
     // Helpers.
 
     /**
-     * @brief Process an item being checked (movement about the cutoff line)
+     * @brief Process an item being checked: fires pgEVT_CDLC_ITEM_CHECKED
      *
      * @param item item index
      * @param checked true if checked, false if unchecked
@@ -214,7 +200,7 @@ private:
                           bool checked);
 
     /**
-     * @brief Process multiple items being checked (movement about the cutoff line)
+     * @brief Process multiple items being checked: fires pgEVT_CDLC_ITEM_CHECKED for each
      *
      * @param items vector of item indices
      * @param checked true if checked, false if unchecked
