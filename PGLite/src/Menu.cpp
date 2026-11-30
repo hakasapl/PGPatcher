@@ -1125,15 +1125,16 @@ void Menu::startApply(bool isEnabled)
         m_shouldRebuildFonts = true;
     }
 
-    // The mod rules: the displayed mods as ordered and set here, every other mod as it was. Without a list (the mod
-    // manager settings as edited are not the applied ones) the rules stay as they are.
+    // The mod rules: the displayed mods as ordered and set here, every other mod as it was. A disabled mod keeps its
+    // place with a priority of its own, as the offline program saves it. Without a list (the mod manager settings as
+    // edited are not the applied ones) the rules stay as they are.
     const auto* const environment = m_runtime->environment();
     if (!m_mods.empty() && environment && environment->modManager()) {
         auto rules = environment->modManager()->json();
-        int priority = static_cast<int>(std::ranges::count_if(m_mods, [](const ModRow& row) { return row.isEnabled; }));
+        auto priority = static_cast<int>(m_mods.size());
         for (const auto& row : m_mods) {
             auto& rule = rules[row.displayName];
-            rule["priority"] = row.isEnabled ? priority-- : -1;
+            rule["priority"] = priority--;
             rule["enabled"] = row.isEnabled;
             rule["meshesignored"] = row.areMeshesIgnored;
         }

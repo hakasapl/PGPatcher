@@ -9,6 +9,7 @@
 - [PGLite] Moved the classification cache into the `cache` folder
 - [Common] Removed the "cubemap" and "lock_cubemap" PBR json fields, which went with environment mapping: the PBR shader has no cubemap
 - [Common] TruePBR patcher only removes environment map scale, glossiness and specular strength animations from the shapes it patches now
+- [Common] Disabled mods keep their place in the conflict manager instead of moving to the bottom, and every mod can be reordered whether it is enabled or not
 
 ## [2.4.1] - 2026-11-19
 

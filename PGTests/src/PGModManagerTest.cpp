@@ -941,11 +941,12 @@ TEST(PGModManagerTest,
     // The new mod with a real shader is enabled above everything, the plain new mod stays disabled.
     EXPECT_TRUE(pgmm.mod(L"NewPBR")->isEnabled);
     EXPECT_FALSE(pgmm.mod(L"NewPlain")->isEnabled);
-    EXPECT_EQ(pgmm.mod(L"NewPlain")->priority, -1);
-    // Displayed mods (with shaders or meshes) get contiguous priorities in priority order: NewPBR, Old1, Old2.
+    // Displayed mods (with shaders or meshes) get contiguous priorities in priority order: NewPBR, Old1, Old2, then
+    // the plain new mod, which has no priority yet, at the bottom.
     EXPECT_EQ(pgmm.mod(L"NewPBR")->priority, 4);
     EXPECT_EQ(pgmm.mod(L"Old1")->priority, 3);
     EXPECT_EQ(pgmm.mod(L"Old2")->priority, 2);
+    EXPECT_EQ(pgmm.mod(L"NewPlain")->priority, 1);
     // A mod without shaders or meshes is not displayed and keeps its priority.
     EXPECT_EQ(pgmm.mod(L"Hidden")->priority, 7);
 
@@ -954,8 +955,47 @@ TEST(PGModManagerTest,
     EXPECT_EQ(pgmm.mod(L"Old2")->priority, 4);
     EXPECT_EQ(pgmm.mod(L"NewPBR")->priority, 3);
     EXPECT_EQ(pgmm.mod(L"Old1")->priority, 2);
-    EXPECT_EQ(pgmm.mod(L"NewPlain")->priority, -1);
+    EXPECT_EQ(pgmm.mod(L"NewPlain")->priority, 1);
     EXPECT_EQ(pgmm.mod(L"Hidden")->priority, 7);
+}
+
+TEST(PGModManagerTest,
+     UpdateStateFromModlistKeepsDisabledModsInPlace)
+{
+    const FakeMO2 mo2;
+    mo2.writeModlist("+Bottom\n+Off\n+Top\n");
+    for (const auto* mod : { L"Bottom", L"Off", L"Top" })
+        mo2.addModFile(mod, L"meshes\\" + std::wstring(mod) + L".nif");
+
+    PGModManager pgmm(ModManagerType::ModOrganizer2);
+    pgmm.loadJSON({
+        { "Top", { { "priority", 3 }, { "enabled", true } } },
+        { "Off", { { "priority", 2 }, { "enabled", false } } },
+        { "Bottom", { { "priority", 1 }, { "enabled", true } } },
+    });
+    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    for (const auto* mod : { L"Bottom", L"Off", L"Top" })
+        pgmm.mod(mod)->shaders = { PGEnums::ShapeShader::VanillaParallax };
+
+    // The disabled mod stays between the enabled ones, with a priority of its own, and stays disabled.
+    pgmm.updateStateFromModlist(false);
+    EXPECT_EQ(pgmm.mod(L"Top")->priority, 3);
+    EXPECT_EQ(pgmm.mod(L"Off")->priority, 2);
+    EXPECT_EQ(pgmm.mod(L"Bottom")->priority, 1);
+    EXPECT_FALSE(pgmm.mod(L"Off")->isEnabled);
+
+    const auto byPriority = pgmm.modsByPriority();
+    ASSERT_EQ(byPriority.size(), 3U);
+    EXPECT_EQ(byPriority.at(0)->name, L"Top");
+    EXPECT_EQ(byPriority.at(1)->name, L"Off");
+    EXPECT_EQ(byPriority.at(2)->name, L"Bottom");
+
+    // With the MO2 order as the base, the disabled mod takes its place in the modlist order too.
+    pgmm.updateStateFromModlist(true);
+    EXPECT_EQ(pgmm.mod(L"Bottom")->priority, 3);
+    EXPECT_EQ(pgmm.mod(L"Off")->priority, 2);
+    EXPECT_EQ(pgmm.mod(L"Top")->priority, 1);
+    EXPECT_FALSE(pgmm.mod(L"Off")->isEnabled);
 }
 
 TEST(PGModManagerTest,

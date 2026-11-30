@@ -235,8 +235,8 @@ private:
     void refreshConflictViews();
 
     /**
-     * @brief Build a mod priority list from the current live (unsaved) list state.
-     *        Enabled mods appear first in visual order, disabled mods after.
+     * @brief Build a mod priority list from the current live (unsaved) list state: every mod in visual order, enabled
+     * or not.
      */
     [[nodiscard]] std::vector<std::shared_ptr<PGModManager::Mod>> liveModPriorityList() const;
 
@@ -288,8 +288,8 @@ private:
     void restoreSavedModStates();
 
     /**
-     * @brief Fills the list control with the given mod list: enabled mods first, the cutoff line, then disabled mods.
-     * Mods without shaders and without meshes are left out
+     * @brief Fills the list control with the given mod list in its order, enabled and disabled mods alike. Mods without
+     * shaders and without meshes are left out
      *
      * @param modList List of mods to fill the list control with
      * @param autoEnable If true, will autoenable any disabled mods that have shaders other than ShapeShader::None
@@ -321,17 +321,10 @@ private:
     [[nodiscard]] wxString activeSearchTerm() const;
 
     /**
-     * @brief Returns ordered view of cached rows: enabled rows first, disabled rows second.
-     *
-     * @return Vector of pointers to cached rows in display order.
-     */
-    [[nodiscard]] std::vector<const CachedModRow*> orderedCachedRows() const;
-
-    /**
-     * @brief Reorders the full cached enabled list for a move-top or move-bottom action while search is active.
+     * @brief Reorders the full cached list for a move-top or move-bottom action while search is active.
      *
      * @param selectedModNames Selected visible mod names in display order
-     * @param moveToTop true to move to top of enabled rows, false to move to bottom of enabled rows
+     * @param moveToTop true to move to the top of the list, false to move to the bottom
      */
     void reorderCachedRowsFromFilteredMove(const std::vector<std::wstring>& selectedModNames,
                                            bool moveToTop);

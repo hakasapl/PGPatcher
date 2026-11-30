@@ -550,10 +550,9 @@ public:
      * @brief Enables new mods and renumbers priorities the way the mod sort dialog saves them.
      *
      * New mods (not in modrules.json) that provide a shader better than the default one are enabled and given
-     * priorities above the current maximum. Then the mods the dialog displays (mods with shaders or meshes) are
-     * ordered enabled first, disabled second, keeping the relative order of the base ordering, and the enabled ones get
-     * contiguous descending priorities. Hidden mods keep their stored priority. Call after mapFiles() completed, so
-     * every mod's shaders are known.
+     * priorities above the current maximum. Then the mods the dialog displays (mods with shaders or meshes) get
+     * contiguous descending priorities in the base ordering, the disabled ones keeping their place among the enabled
+     * ones. Hidden mods keep their stored priority. Call after mapFiles() completed, so every mod's shaders are known.
      *
      * @param useDefaultOrder If true (and the mod manager is MO2), the base ordering is modsByDefaultOrder();
      * otherwise modsByPriority().

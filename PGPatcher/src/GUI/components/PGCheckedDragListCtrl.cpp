@@ -113,10 +113,6 @@ bool PGCheckedDragListCtrl::areMeshesIgnored(long item) const
     return font.IsOk() && font.GetStrikethrough();
 }
 
-void PGCheckedDragListCtrl::setCutoffLine(int index) { m_cutoffLine = index; }
-
-int PGCheckedDragListCtrl::cutoffLine() const { return m_cutoffLine; }
-
 void PGCheckedDragListCtrl::setDraggingEnabled(bool enabled) { m_isDraggingEnabled = enabled; }
 
 void PGCheckedDragListCtrl::setContextMoveEnabled(bool enabled) { m_isContextMoveEnabled = enabled; }
@@ -155,12 +151,6 @@ void PGCheckedDragListCtrl::onMouseLeftDown(wxMouseEvent& event)
 
     // Clicked on the item part.
     if (m_isDraggingEnabled && event.LeftDown()) {
-        // Ignore items below cutoff.
-        if (m_cutoffLine >= 0 && item >= m_cutoffLine) {
-            event.Skip();
-            return;
-        }
-
         const bool alreadySelected = (GetItemState(item, wxLIST_STATE_SELECTED) & wxLIST_STATE_SELECTED) != 0;
         if (!event.ControlDown() && !event.ShiftDown()) {
             if (!alreadySelected) {
@@ -176,12 +166,7 @@ void PGCheckedDragListCtrl::onMouseLeftDown(wxMouseEvent& event)
 
         // Capture all selected indices for dragging.
         m_draggedRows.clear();
-        auto selectedItems = this->selectedItems();
-
-        // Deselect any items below cutoff line.
-        std::erase_if(selectedItems, [this](long idx) { return m_cutoffLine >= 0 && idx >= m_cutoffLine; });
-
-        for (const long selectedItem : selectedItems)
+        for (const long selectedItem : selectedItems())
             m_draggedRows.push_back({ .index = selectedItem, .text = GetItemText(selectedItem, 0) });
 
         // Create ghost at cursor position.
@@ -236,10 +221,6 @@ void PGCheckedDragListCtrl::onMouseMotion(wxMouseEvent& event)
         if (targetingBottomHalf)
             dropTargetIndex++;
 
-        // Clamp drop target above cutoff.
-        if (m_cutoffLine >= 0 && dropTargetIndex > m_cutoffLine)
-            dropTargetIndex = m_cutoffLine;
-
         m_targetLineIndex = dropTargetIndex;
     } else {
         m_targetLineIndex = -1;
@@ -264,9 +245,6 @@ void PGCheckedDragListCtrl::onMouseLeftUp(wxMouseEvent& event)
         event.Skip();
         return;
     }
-
-    if (m_cutoffLine >= 0 && m_targetLineIndex > m_cutoffLine)
-        m_targetLineIndex = m_cutoffLine;
 
     // m_overlay.Reset(); // Clear the m_overlay when the drag operation is complete
     std::vector<long> draggedIndices;
@@ -355,11 +333,8 @@ void PGCheckedDragListCtrl::onContextMenu(wxContextMenuEvent& event)
         SetItemState(clickedItem, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
     }
 
-    // Disable move options if any selected item is below the cutoff line.
-    const bool isAnyBelowCutoff
-        = std::ranges::any_of(selectedItems, [this](long idx) { return m_cutoffLine >= 0 && idx >= m_cutoffLine; });
-    menu.Enable(idMoveTop, !isAnyBelowCutoff && m_isContextMoveEnabled);
-    menu.Enable(idMoveBottom, !isAnyBelowCutoff && m_isContextMoveEnabled);
+    menu.Enable(idMoveTop, m_isContextMoveEnabled);
+    menu.Enable(idMoveBottom, m_isContextMoveEnabled);
 
     // Disable enable/disable options if all selected items are already in that state.
     const bool areAllEnabled = std::ranges::all_of(selectedItems, [this](long idx) { return isChecked(idx); });
@@ -394,8 +369,8 @@ void PGCheckedDragListCtrl::onContextMenu(wxContextMenuEvent& event)
     menu.Bind(
         wxEVT_MENU,
         [this, selectedItems](wxCommandEvent&) {
-            // Move all items to bottom (just above cutoff line).
-            const long insertPos = m_cutoffLine >= 0 ? m_cutoffLine : GetItemCount();
+            // Move all items to bottom.
+            const long insertPos = GetItemCount();
             const auto newIndices = moveItems(selectedItems, insertPos);
             clearAllSelections();
             for (const long idx : newIndices)
@@ -468,19 +443,7 @@ void PGCheckedDragListCtrl::onContextMenu(wxContextMenuEvent& event)
 void PGCheckedDragListCtrl::processCheckItem(long item,
                                              bool checked)
 {
-    // When checked, move item to just above cutoff line.
-    if (m_cutoffLine >= 0) {
-        if (checked && item >= m_cutoffLine) {
-            const long targetIndex = m_cutoffLine;
-            m_cutoffLine++;
-            moveItem(item, targetIndex);
-        } else if (!checked && item < m_cutoffLine) {
-            moveItem(item, m_cutoffLine);
-            m_cutoffLine--;
-        }
-    }
-
-    // Fire a custom event.
+    // The item stays where it is; the owner hears of the change.
     PGCheckedDragListCtrlEvtItemChecked evt(GetId(), item, checked);
     evt.SetEventObject(this);
     wxPostEvent(this, evt);
@@ -489,31 +452,8 @@ void PGCheckedDragListCtrl::processCheckItem(long item,
 void PGCheckedDragListCtrl::processCheckItems(const std::vector<long>& items,
                                               bool checked)
 {
-    if (items.empty() || m_cutoffLine < 0)
-        return;
-
-    const long topItem = GetTopItem();
-    Freeze();
-
-    std::vector<long> sortedItems = items;
-
-    if (checked) {
-        // Move checked items up: top > bottom.
-        std::ranges::sort(sortedItems);
-    } else {
-        // Move unchecked items down: bottom > top.
-        std::ranges::sort(sortedItems, std::greater<>());
-    }
-
-    for (const long item : sortedItems)
+    for (const long item : items)
         processCheckItem(item, checked);
-
-    Thaw();
-
-    if (topItem > 0 && topItem < GetItemCount()) {
-        EnsureVisible(GetItemCount() - 1);
-        EnsureVisible(topItem);
-    }
 }
 
 long PGCheckedDragListCtrl::moveItem(long fromIndex,
