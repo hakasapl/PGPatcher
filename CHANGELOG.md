@@ -7,6 +7,7 @@
 - [PGLite] The `pgblock` and `pgallow` console commands are commands of their own now instead of taking over two unused commands of the game
 - [PGLite] Cache files are written in place now instead of being deleted and created again (prevents files landing if overwrite every time)
 - [PGLite] Moved the classification cache into the `cache` folder
+- [PGPatcher] Clarified generate dyndolod files tooltip
 - [Common] Removed the "cubemap" and "lock_cubemap" PBR json fields, which went with environment mapping: the PBR shader has no cubemap
 - [Common] TruePBR patcher only removes environment map scale, glossiness and specular strength animations from the shapes it patches now
 - [Common] Disabled mods keep their place in the conflict manager instead of moving to the bottom, and every mod can be reordered whether it is enabled or not

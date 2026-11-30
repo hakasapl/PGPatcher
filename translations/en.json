@@ -155,7 +155,7 @@
       },
       "generateDynDOLOD": {
         "label": "Only Generate DynDOLOD Files (For PGLite Users)",
-        "tooltip": "Generate files needed for a DynDOLOD generation (Only required for PBR users)"
+        "tooltip": "Generate files needed for a DynDOLOD generation (Only required if you use both PGLite and PBR)"
       }
     },
     "browse": {

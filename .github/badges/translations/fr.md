@@ -13,7 +13,7 @@ To help, edit [`fr.json`](https://github.com/hakasapl/PGPatcher/blob/main/transl
 | `launcher.processing.patchShapeData.label` | `Patch BodySlide ShapeData` |
 | `launcher.processing.patchShapeData.tooltip` | `You only need this if you want to visualize patched shapes in Outfit Studio, otherwise it is not needed for gameplay` |
 | `launcher.processing.generateDynDOLOD.label` | `Only Generate DynDOLOD Files (For PGLite Users)` |
-| `launcher.processing.generateDynDOLOD.tooltip` | `Generate files needed for a DynDOLOD generation (Only required for PBR users)` |
+| `launcher.processing.generateDynDOLOD.tooltip` | `Generate files needed for a DynDOLOD generation (Only required if you use both PGLite and PBR)` |
 | `conflictManager.onlyShowEnabledMods.label` | `Only Show Enabled Mods` |
 | `conflictManager.onlyShowEnabledMods.tooltip` | `Hide disabled mods. Mods you move go right above or below the mod you drop them on; hidden mods keep their place.` |
 | `pglite.tabs.status` | `Status` |
