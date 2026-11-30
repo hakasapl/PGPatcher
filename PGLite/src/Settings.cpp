@@ -82,11 +82,20 @@ bool Settings::hasSettingsFile()
 
 std::filesystem::path Settings::modRulesFile() { return configFolder() / L"modrules.json"; }
 
-std::filesystem::path Settings::classificationCacheFile() { return configFolder() / L"classification.bin"; }
-
 std::filesystem::path Settings::translationsFolder() { return configFolder() / L"translations"; }
 
-std::filesystem::path Settings::textureCacheFolder() { return configFolder() / L"cache"; }
+std::filesystem::path Settings::cacheFolder() { return configFolder() / L"cache"; }
+
+std::filesystem::path Settings::classificationCacheFile() { return cacheFolder() / L"classification.bin"; }
+
+void Settings::removeOldCacheFiles()
+{
+    // Up to 2.5.0 the classification cache was next to settings.json.
+    const auto oldClassificationCache = configFolder() / L"classification.bin";
+    std::error_code ec;
+    if (std::filesystem::remove(oldClassificationCache, ec))
+        Logger::info(L"Removed the old classification cache {}", oldClassificationCache.wstring());
+}
 
 Settings::Ini Settings::readIni()
 {

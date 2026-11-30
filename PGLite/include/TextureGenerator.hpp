@@ -128,8 +128,8 @@ private:
                                        const std::string& key);
 
     /**
-     * @brief Generates the texture from the source bytes, deletes the old key, writes the texture and then its key,
-     * each through a temporary file and a rename, so a crash in between leaves no key and never a stale texture.
+     * @brief Generates the texture from the source bytes, empties the old key, writes the texture and then its key,
+     * each in place, so a crash in between leaves an empty key and never a stale texture.
      *
      * @return false if the generation or the write of the texture failed (logged).
      */
