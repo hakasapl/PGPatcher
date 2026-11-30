@@ -7,7 +7,6 @@
 #include "PGRunObserver.hpp"
 #include "PatchStream.hpp"
 #include "Resources.hpp"
-#include "Settings.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
 #include "patchers/PatcherTextureHookFixSSS.hpp"
 #include "patchers/base/PatcherTextureHook.hpp"
@@ -71,6 +70,21 @@ bool readText(const std::filesystem::path& file,
 
     text.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     return !stream.bad();
+}
+
+/// @brief Writes a file in place rather than deleting it and creating it again, so the file stays the one the mod
+/// manager put there (a link into a mod folder, a virtual file).
+bool writeFile(const std::filesystem::path& file,
+               const void* data,
+               std::size_t size)
+{
+    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+    if (!stream)
+        return false;
+
+    stream.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+    stream.close(); // the last buffered block is written by the close, so the check comes after it
+    return !stream.fail();
 }
 
 }
@@ -310,18 +324,24 @@ bool TextureGenerator::generate(HookKind kind,
         return false;
     }
 
-    // The old key goes first: a key never describes a texture it was not written for, whatever happens in between.
+    // The old key is emptied first: a key never describes a texture it was not written for, whatever happens in
+    // between, and an empty key matches nothing. Every file is written in place, see writeFile().
     std::error_code ec;
     std::filesystem::create_directories(cacheFile.parent_path(), ec);
-    std::filesystem::remove(keyFileOf(cacheFile), ec);
-    if (!Settings::writeFileAtomically(cacheFile, blob.GetBufferPointer(), blob.GetBufferSize())) {
+    const auto keyFile = keyFileOf(cacheFile);
+    if (!writeFile(keyFile, nullptr, 0)) {
+        Logger::error(L"Unable to clear the cache key of {}", cacheFile.wstring());
+        return false;
+    }
+
+    if (!writeFile(cacheFile, blob.GetBufferPointer(), blob.GetBufferSize())) {
         Logger::error(L"Unable to write the generated texture {}", cacheFile.wstring());
         return false;
     }
 
     // The texture is served from this session either way; without its key the next session generates it again.
     const auto fullKey = key + std::format("outputSize={}\n", blob.GetBufferSize());
-    if (!Settings::writeFileAtomically(keyFileOf(cacheFile), fullKey.data(), fullKey.size()))
+    if (!writeFile(keyFile, fullKey.data(), fullKey.size()))
         Logger::warn(L"Unable to write the cache key of {}", cacheFile.wstring());
 
     return true;

@@ -2,6 +2,9 @@
 
 ## UNRELEASED
 
+- [PGLite] The classification cache and the generated texture cache are written in place now instead of being deleted and created again
+- [PGLite] Moved the classification cache into the `cache` folder (`SKSE\Plugins\PGLite\cache\classification.bin`), so every cache file is in that folder; the old file is removed at startup
+
 ## [2.5.0] - 2026-11-29
 
 - [PGLite] Clicking apply will now hot-reload meshes in the scene (requires Mesh Reload Framework)

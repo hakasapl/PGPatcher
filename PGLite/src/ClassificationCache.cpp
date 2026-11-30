@@ -261,9 +261,13 @@ void ClassificationCache::save() const
 
     std::size_t cmWritten = 0;
     std::size_t meshesWritten = 0;
-    const auto temporary = m_file.wstring() + L".tmp";
+    std::error_code ec;
+    std::filesystem::create_directories(m_file.parent_path(), ec);
     {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        // Written in place rather than deleted and created again, so the file stays the one the mod manager put there
+        // (a link into a mod folder, a virtual file). A write that stops half way leaves a truncated file, which
+        // load() reads up to its last complete entry.
+        std::ofstream stream(m_file, std::ios::binary | std::ios::trunc);
         if (!stream.is_open()) {
             Logger::error(L"Unable to write the classification cache {}", m_file.wstring());
             return;
@@ -310,22 +314,9 @@ void ClassificationCache::save() const
 
         stream.close(); // the last buffered block is written by the close, so the check comes after it
         if (!stream) {
-            // A truncated file must not replace the good one (a full disk).
             Logger::error(L"Unable to write the classification cache {}", m_file.wstring());
-            std::error_code removeError;
-            std::filesystem::remove(temporary, removeError);
             return;
         }
-    }
-
-    std::error_code ec;
-    std::filesystem::rename(temporary, m_file, ec);
-    if (ec) {
-        Logger::error(L"Unable to replace the classification cache {}: {}",
-                      m_file.wstring(),
-                      std::filesystem::path(ec.message()).wstring());
-        std::filesystem::remove(temporary, ec);
-        return;
     }
 
     m_isDirty = false;

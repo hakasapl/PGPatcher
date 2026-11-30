@@ -64,14 +64,18 @@ public:
     /// @brief Whether settings.json exists; a first start has none.
     [[nodiscard]] static bool hasSettingsFile();
     [[nodiscard]] static std::filesystem::path modRulesFile();
-    [[nodiscard]] static std::filesystem::path classificationCacheFile();
 
     /// @brief Data\SKSE\Plugins\PGLite\translations, the translation files of the offline program.
     [[nodiscard]] static std::filesystem::path translationsFolder();
 
-    /// @brief Data\SKSE\Plugins\PGLite\cache, the generated textures and their keys (DESIGN.md section 4.12). It can be
-    /// deleted at any time at the cost of one generation per texture.
-    [[nodiscard]] static std::filesystem::path textureCacheFolder();
+    /// @brief Data\SKSE\Plugins\PGLite\cache, which holds every cache file: the classification cache and the generated
+    /// textures with their keys. It can be deleted at any time at the cost of a full mesh reading pass and one
+    /// generation per texture.
+    [[nodiscard]] static std::filesystem::path cacheFolder();
+    [[nodiscard]] static std::filesystem::path classificationCacheFile();
+
+    /// @brief Removes the cache files that older versions kept outside the cache folder.
+    static void removeOldCacheFiles();
 
     /**
      * @brief Reads PGLite.ini. A missing file or key gives the default.

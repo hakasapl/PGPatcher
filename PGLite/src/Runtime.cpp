@@ -184,7 +184,7 @@ bool runtimeTaskGuard(const std::function<void()>& task)
 }
 
 Runtime::Runtime()
-    : m_textures(Settings::textureCacheFolder())
+    : m_textures(Settings::cacheFolder())
 {
 }
 
@@ -784,6 +784,7 @@ void Runtime::prepareEnvironment()
         [](const std::filesystem::path& texPath) { Family::noteTextureReadFailure(texPath); });
     PGRunObserver::install(&m_cache);
 
+    Settings::removeOldCacheFiles();
     buildEnvironment([this](const char* stage) { reportStage(stage); },
                      [this](std::size_t done, std::size_t total) { reportProgress(done, total); });
 }
