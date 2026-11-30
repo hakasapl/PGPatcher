@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+## [2.5.0] - 2026-11-30
+
 - [PGLite] Clicking apply will now hot-reload meshes in the scene (requires Mesh Reload Framework)
 - [PGLite] Added the `pgedit` console command, an in-game editor for the PBR, complex material and parallax (Requires Mesh Reload Framework)
 - [PGLite] The `pgblock` and `pgallow` console commands are commands of their own now instead of taking over two unused commands of the game
