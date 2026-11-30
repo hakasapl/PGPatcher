@@ -2,14 +2,11 @@
 
 ## UNRELEASED
 
-- [PGLite] The classification cache and the generated texture cache are written in place now instead of being deleted and created again
-- [PGLite] Moved the classification cache into the `cache` folder (`SKSE\Plugins\PGLite\cache\classification.bin`), so every cache file is in that folder; the old file is removed at startup
-
-## [2.5.0] - 2026-11-29
-
 - [PGLite] Clicking apply will now hot-reload meshes in the scene (requires Mesh Reload Framework)
 - [PGLite] Added the `pgedit` console command, an in-game editor for the PBR, complex material and parallax (Requires Mesh Reload Framework)
 - [PGLite] The `pgblock` and `pgallow` console commands are commands of their own now instead of taking over two unused commands of the game
+- [PGLite] Cache files are written in place now instead of being deleted and created again (prevents files landing if overwrite every time)
+- [PGLite] Moved the classification cache into the `cache` folder
 - [Common] Removed the "cubemap" and "lock_cubemap" PBR json fields, which went with environment mapping: the PBR shader has no cubemap
 - [Common] TruePBR patcher only removes environment map scale, glossiness and specular strength animations from the shapes it patches now
 
