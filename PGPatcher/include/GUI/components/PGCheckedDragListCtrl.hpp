@@ -41,6 +41,8 @@ private:
     };
 
     int m_targetLineIndex = -1; /** Stores the index of the element where an element is being dropped */
+    long m_dropAnchorIndex = -1; /** Item under the cursor that the dragged items go next to */
+    bool m_isDropAfterAnchor = false; /** True if the cursor is on the bottom half of that item */
     std::vector<Row> m_draggedRows; /** Stores rows currently being dragged */
     PGCheckedDragListCtrlGhostWindow* m_ghost { nullptr }; /** Ghost frame for render while dragging */
 

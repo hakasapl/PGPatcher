@@ -1696,6 +1696,18 @@ void Menu::drawConflictManager()
     const bool canReorder = !(isMO2 && m_params.modManager.shouldUseMO2LooseFileOrder);
     if (canReorder)
         textWrapped(tr("pglite.conflictManager.dragHint"));
+    ImGui::Checkbox(tr("conflictManager.onlyShowEnabledMods.label").c_str(), &m_shouldShowOnlyEnabledMods);
+
+    // The rows the list shows, by their index in m_mods. A hidden mod is never selected, so no drag moves it.
+    std::vector<std::size_t> shownRows;
+    shownRows.reserve(m_mods.size());
+    for (std::size_t i = 0; i < m_mods.size(); i++) {
+        auto& row = m_mods.at(i);
+        if (isModShown(row))
+            shownRows.push_back(i);
+        else
+            row.isSelected = false;
+    }
 
     if (!ImGui::BeginTable("mods", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY))
         return;
@@ -1711,27 +1723,40 @@ void Menu::drawConflictManager()
 
     // Where the list can be reordered, a click selects a mod, Ctrl+click adds one or takes it out, Shift+click selects
     // a range and Ctrl+A every mod. Clicking a selected mod keeps the selection until the button is released, so the
-    // selection can be dragged.
+    // selection can be dragged. The selection knows a row by its place among the shown rows, so a range never takes in
+    // the hidden mods between its ends.
+    struct ShownMods {
+        std::vector<ModRow>* rows;
+        const std::vector<std::size_t>* shownRows;
+    };
+    ShownMods shownMods { .rows = &m_mods, .shownRows = &shownRows };
     ImGuiSelectionExternalStorage selection;
-    selection.UserData = &m_mods;
+    selection.UserData = &shownMods;
     selection.AdapterSetItemSelected = [](ImGuiSelectionExternalStorage* self, int index, bool isSelected) {
-        static_cast<std::vector<ModRow>*>(self->UserData)->at(static_cast<std::size_t>(index)).isSelected = isSelected;
+        // A Shift+click range starts at the row clicked before, which can be past the end once mods were hidden.
+        const auto* const shown = static_cast<ShownMods*>(self->UserData);
+        if (index < 0 || std::cmp_greater_equal(index, shown->shownRows->size()))
+            return;
+
+        shown->rows->at(shown->shownRows->at(static_cast<std::size_t>(index))).isSelected = isSelected;
     };
     ImGuiID selectionScope = 0;
     if (canReorder) {
         const auto selectedCount = std::ranges::count_if(m_mods, [](const ModRow& row) { return row.isSelected; });
-        selection.ApplyRequests(ImGui::BeginMultiSelect(
-            ImGuiMultiSelectFlags_ClearOnClickVoid, static_cast<int>(selectedCount), static_cast<int>(m_mods.size())));
+        selection.ApplyRequests(ImGui::BeginMultiSelect(ImGuiMultiSelectFlags_ClearOnClickVoid,
+                                                        static_cast<int>(selectedCount),
+                                                        static_cast<int>(shownRows.size())));
         selectionScope = ImGui::GetCurrentFocusScope();
     }
 
-    // A drop goes into the gap between the rows that is closest to the cursor: before the first row whose middle is
-    // below it. The line that shows the gap is drawn at gapY.
+    // A drop goes into the gap between the shown rows that is closest to the cursor: before the first row whose middle
+    // is below it. The line that shows the gap is drawn at gapY.
     const auto rowPadding = ImGui::GetStyle().CellPadding.y;
     const auto mouseY = ImGui::GetMousePos().y;
     std::size_t gap = 0;
     float gapY = 0;
-    for (std::size_t i = 0; i < m_mods.size(); i++) {
+    for (std::size_t shownIndex = 0; shownIndex < shownRows.size(); shownIndex++) {
+        const auto i = shownRows.at(shownIndex);
         auto& row = m_mods.at(i);
         ImGui::PushID(static_cast<int>(i));
         ImGui::TableNextRow();
@@ -1741,7 +1766,7 @@ void Menu::drawConflictManager()
         ImGui::TableNextColumn();
         // The selectable is as tall as the checkbox next to it; with the cell padding it covers the row.
         if (canReorder)
-            ImGui::SetNextItemSelectionUserData(static_cast<ImGuiSelectionUserData>(i));
+            ImGui::SetNextItemSelectionUserData(static_cast<ImGuiSelectionUserData>(shownIndex));
         ImGui::Selectable(row.displayName.c_str(),
                           row.isSelected,
                           ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
@@ -1749,10 +1774,10 @@ void Menu::drawConflictManager()
         // Read before the drag source, whose tooltip becomes the last item.
         const auto rowTop = ImGui::GetItemRectMin().y - rowPadding;
         const auto rowBottom = ImGui::GetItemRectMax().y + rowPadding;
-        if (!i)
+        if (!shownIndex)
             gapY = rowTop;
         if ((rowTop + rowBottom) / 2 < mouseY) {
-            gap = i + 1;
+            gap = shownIndex + 1;
             gapY = rowBottom;
         }
 
@@ -1782,10 +1807,11 @@ void Menu::drawConflictManager()
     // While mods are dragged, the visible rows below the frozen header are one drop target with a line at the gap the
     // mods would go to, and the list scrolls when the cursor nears its top or bottom edge. The row the drag started on
     // stays submitted when it scrolls out of view, so the drag goes on.
-    std::optional<std::size_t> dropGap;
+    std::optional<std::size_t> dropAnchor;
+    bool isDropAfterAnchor = false;
     std::size_t draggedRow = 0;
     const auto* const dragged = ImGui::GetDragDropPayload();
-    if (canReorder && !m_mods.empty() && dragged && dragged->IsDataType(modPayloadType)) {
+    if (canReorder && !shownRows.empty() && dragged && dragged->IsDataType(modPayloadType)) {
         // The rows as far as the list shows them, below the header row, which a list scrolled to its top has not
         // frozen yet.
         ImRect rowsRect = ImGui::GetCurrentTable()->BgClipRect;
@@ -1808,7 +1834,10 @@ void Menu::drawConflictManager()
                                                     ImGui::GetColorU32(ImGuiCol_DragDropTarget),
                                                     thickness);
                 if (payload->IsDelivery()) {
-                    dropGap = gap;
+                    // The mods go right below the row whose bottom half the cursor is on, right above the row whose
+                    // top half it is on: a hidden mod next to that row is pushed along, never passed over.
+                    isDropAfterAnchor = gap > 0 && (gap == shownRows.size() || mouseY < gapY);
+                    dropAnchor = shownRows.at(isDropAfterAnchor ? gap - 1 : gap);
                     draggedRow = static_cast<std::size_t>(*static_cast<const int*>(payload->Data));
                 }
             }
@@ -1820,17 +1849,22 @@ void Menu::drawConflictManager()
     }
     ImGui::EndTable();
 
-    if (!dropGap || draggedRow >= m_mods.size())
+    if (!dropAnchor || draggedRow >= m_mods.size())
         return;
 
-    const auto newIndices = moveMods(draggedRow, *dropGap);
+    const auto newIndices = moveMods(draggedRow, *dropAnchor, isDropAfterAnchor);
 
-    // Shift+click selects from the row clicked last, which goes wherever the move took it.
+    // Shift+click selects from the row clicked last, which goes wherever the move took it: its place among the shown
+    // rows, which a move does not hide or show.
     auto* const selectionState = ImGui::GetMultiSelectState(selectionScope);
     if (selectionState && selectionState->RangeSrcItem >= 0
-        && static_cast<std::size_t>(selectionState->RangeSrcItem) < newIndices.size()) {
-        selectionState->RangeSrcItem = static_cast<ImGuiSelectionUserData>(
-            newIndices.at(static_cast<std::size_t>(selectionState->RangeSrcItem)));
+        && std::cmp_less(selectionState->RangeSrcItem, shownRows.size())) {
+        const auto newIndex = newIndices.at(shownRows.at(static_cast<std::size_t>(selectionState->RangeSrcItem)));
+        ImGuiSelectionUserData newShownIndex = 0;
+        for (std::size_t i = 0; i < newIndex; i++)
+            if (isModShown(m_mods.at(i)))
+                newShownIndex++;
+        selectionState->RangeSrcItem = newShownIndex;
     }
 }
 
@@ -1865,22 +1899,45 @@ void Menu::drawDragGhost(std::size_t draggedRow) const
         textDisabled(formatCount(tr("pglite.conflictManager.dragMore"), count - maxGhostRows));
 }
 
+bool Menu::isModShown(const ModRow& row) const { return !m_shouldShowOnlyEnabledMods || row.isEnabled; }
+
 std::vector<std::size_t> Menu::moveMods(std::size_t draggedRow,
-                                        std::size_t gap)
+                                        std::size_t anchorRow,
+                                        bool isAfterAnchor)
 {
-    // The new order is the rows above the gap that stay, the moved ones, then the rows below the gap that stay.
-    gap = std::min(gap, m_mods.size());
-    std::vector<std::size_t> order;
-    order.reserve(m_mods.size());
-    for (std::size_t i = 0; i < gap; i++)
-        if (!isMovedByDrag(i, draggedRow))
-            order.push_back(i);
+    // An anchor past the end is the last row, the mods going below it, so that no row is lost.
+    if (m_mods.empty())
+        return { };
+    if (anchorRow >= m_mods.size()) {
+        anchorRow = m_mods.size() - 1;
+        isAfterAnchor = true;
+    }
+
+    // The new order is every row that stays in its order, with the moved ones in their order right above or right
+    // below the anchor. An anchor that moves itself puts them where it is.
+    std::vector<std::size_t> movedRows;
+    movedRows.reserve(m_mods.size());
     for (std::size_t i = 0; i < m_mods.size(); i++)
         if (isMovedByDrag(i, draggedRow))
+            movedRows.push_back(i);
+
+    std::vector<std::size_t> order;
+    order.reserve(m_mods.size());
+    for (std::size_t i = 0; i < m_mods.size(); i++) {
+        const bool isMoved = isMovedByDrag(i, draggedRow);
+        if (i != anchorRow) {
+            if (!isMoved)
+                order.push_back(i);
+            continue;
+        }
+
+        if (!isAfterAnchor)
+            order.insert(order.end(), movedRows.begin(), movedRows.end());
+        if (!isMoved)
             order.push_back(i);
-    for (std::size_t i = gap; i < m_mods.size(); i++)
-        if (!isMovedByDrag(i, draggedRow))
-            order.push_back(i);
+        if (isAfterAnchor)
+            order.insert(order.end(), movedRows.begin(), movedRows.end());
+    }
 
     std::vector<ModRow> rows;
     rows.reserve(m_mods.size());

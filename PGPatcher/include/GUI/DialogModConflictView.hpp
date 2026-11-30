@@ -88,7 +88,7 @@ private:
     std::unordered_set<std::wstring> m_filterMods;
     /// If true, show only conflicting meshes/shapes (based on filterMods intersection or actual conflict).
     bool m_showOnlyConflicts = false;
-    /// Callback that returns the current live mod priority list (enabled first, disabled after).
+    /// Callback that returns the current live mod priority list, enabled and disabled mods in their order.
     std::function<std::vector<std::shared_ptr<PGModManager::Mod>>()> m_modOrderProvider;
     /// Temp files extracted from BSAs; cleaned up on dialog close.
     std::vector<std::filesystem::path> m_tempFiles;

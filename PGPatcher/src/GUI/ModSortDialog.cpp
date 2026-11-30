@@ -191,11 +191,18 @@ ModSortDialog::ModSortDialog(wxWindow* parent)
     searchSizer->Add(m_searchCtrl, 1, wxEXPAND, 0);
     mainSizer->Add(searchSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
 
-    // Add "Highlight New Mods" checkbox below the search bar.
+    // Add "Highlight New Mods" and "Only Show Enabled Mods" checkboxes below the search bar.
+    auto* viewOptionsSizer = new wxBoxSizer(wxHORIZONTAL);
     m_checkBoxHighlightNewMods = new wxCheckBox(this, wxID_ANY, pgTr("conflictManager.highlightNewMods.label"));
     m_checkBoxHighlightNewMods->SetToolTip(pgTr("conflictManager.highlightNewMods.tooltip"));
     m_checkBoxHighlightNewMods->Bind(wxEVT_CHECKBOX, &ModSortDialog::onHighlightNewModsChange, this);
-    mainSizer->Add(m_checkBoxHighlightNewMods, 0, wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
+    viewOptionsSizer->Add(m_checkBoxHighlightNewMods, 0, wxRIGHT, defaultBorder);
+
+    m_checkBoxOnlyEnabledMods = new wxCheckBox(this, wxID_ANY, pgTr("conflictManager.onlyShowEnabledMods.label"));
+    m_checkBoxOnlyEnabledMods->SetToolTip(pgTr("conflictManager.onlyShowEnabledMods.tooltip"));
+    m_checkBoxOnlyEnabledMods->Bind(wxEVT_CHECKBOX, &ModSortDialog::onOnlyShowEnabledModsChange, this);
+    viewOptionsSizer->Add(m_checkBoxOnlyEnabledMods, 0, 0, 0);
+    mainSizer->Add(viewOptionsSizer, 0, wxLEFT | wxRIGHT | wxBOTTOM, defaultBorder);
 
     // FONT for rects.
     wxFont rectFont = GetFont(); // start with current font
@@ -375,28 +382,26 @@ void ModSortDialog::onItemActivated(wxListEvent& event)
 
 void ModSortDialog::onItemDragged(PGCheckedDragListCtrlEvtItemDragged& event)
 {
-    if (!activeSearchTerm().IsEmpty()) {
-        syncCacheFromListCtrl();
+    // A list that shows every row is the full order as moved. A filtered one is a part of it: the moved mods go right
+    // above or right below the mod they were dropped on, the hidden rows staying where they are, and a move to the top
+    // or the bottom goes to the top or the bottom of the full list.
+    syncCacheFromListCtrl();
 
-        std::vector<std::wstring> selectedModNames;
-        long selectedIdx = -1;
-        while ((selectedIdx = m_listCtrl->GetNextItem(selectedIdx, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED))
-               != wxNOT_FOUND) {
-            selectedModNames.push_back(m_listCtrl->GetItemText(selectedIdx, 0).ToStdWstring());
-        }
+    if (isListFiltered()) {
+        const auto movedModNames = selectedModNames();
+        if (!movedModNames.empty()) {
+            if (event.anchorText().IsEmpty()) {
+                const bool shouldMoveToTop = event.newPosition() == 0;
+                reorderCachedRowsFromFilteredMove(movedModNames, shouldMoveToTop);
+            } else {
+                moveCachedRowsNextTo(movedModNames, event.anchorText().ToStdWstring(), event.isAfterAnchor());
+            }
 
-        if (!selectedModNames.empty()) {
-            const bool shouldMoveToTop = event.newPosition() == 0;
-            reorderCachedRowsFromFilteredMove(selectedModNames, shouldMoveToTop);
             rebuildListCtrlFromCache();
+            selectMods(movedModNames);
         }
-
-        updateModStatesLive();
-        event.Skip();
-        return;
     }
 
-    syncCacheFromListCtrl();
     updateModStatesLive();
     event.Skip();
 }
@@ -405,6 +410,21 @@ void ModSortDialog::onItemChecked(PGCheckedDragListCtrlEvtItemChecked& event)
 {
     // A checked or unchecked mod stays where it is, so the order (the MO2 order when it is locked) is kept as it is.
     syncCacheFromListCtrl();
+
+    // A mod disabled while only the enabled mods are shown leaves the list.
+    if (shouldShowOnlyEnabledMods()) {
+        bool isAnyShownModDisabled = false;
+        for (long i = 0; i < m_listCtrl->GetItemCount(); ++i) {
+            if (!m_listCtrl->isChecked(i)) {
+                isAnyShownModDisabled = true;
+                break;
+            }
+        }
+
+        if (isAnyShownModDisabled)
+            rebuildListCtrlFromCache();
+    }
+
     updateModStatesLive();
     event.Skip();
 }
@@ -600,14 +620,13 @@ void ModSortDialog::onUseMO2LooseFileOrderChange(wxCommandEvent& event)
 {
     syncCacheFromListCtrl();
 
-    const bool isSearchActive = !activeSearchTerm().IsEmpty();
     const bool mo2Locked = (m_checkBoxMO2 != nullptr && m_checkBoxMO2->IsChecked());
 
     setMO2LooseFileOrderCheckboxState();
 
-    // Only rebuild cache directly from the list when the list is full/unfiltered.
-    // Rebuilding from a filtered search view would drop hidden rows and corrupt states.
-    if (!isSearchActive || mo2Locked)
+    // Only rebuild cache directly from the list when the list is full/unfiltered (locking fills it with every mod).
+    // Rebuilding from a filtered view would drop hidden rows and corrupt states.
+    if (!isListFiltered() || mo2Locked)
         rebuildCacheFromListCtrl();
 
     rebuildListCtrlFromCache();
@@ -627,6 +646,15 @@ void ModSortDialog::onHighlightNewModsChange(wxCommandEvent& event)
 {
     // Reapplies base colors, new-mod highlights, and conflict highlights for the current selection.
     highlightConflictingItems();
+
+    event.Skip();
+}
+
+void ModSortDialog::onOnlyShowEnabledModsChange(wxCommandEvent& event)
+{
+    // The cache holds every mod, so the list is rebuilt from it with or without the disabled ones.
+    syncCacheFromListCtrl();
+    rebuildListCtrlFromCache();
 
     event.Skip();
 }
@@ -981,17 +1009,21 @@ void ModSortDialog::syncCacheFromListCtrl()
         return;
     }
 
-    // Filtered mode: dragging is disabled during search, so the visible order cannot diverge from the
-    // cached order. State has already been merged above; no reordering is needed.
+    // Filtered mode: the visible rows are a part of the list, which says nothing of where the hidden rows go. A move
+    // in it is applied to the cache by onItemDragged(), so only the state is merged here.
 }
 
 void ModSortDialog::rebuildListCtrlFromCache()
 {
     const wxString searchTerm = activeSearchTerm();
+    const bool isOnlyShowingEnabledMods = shouldShowOnlyEnabledMods();
     std::vector<const CachedModRow*> matchingRows;
     matchingRows.reserve(m_cachedRows.size());
 
     for (const auto& row : m_cachedRows) {
+        if (isOnlyShowingEnabledMods && !row.isChecked)
+            continue;
+
         if (searchTerm.IsEmpty()) {
             matchingRows.push_back(&row);
             continue;
@@ -1043,6 +1075,72 @@ wxString ModSortDialog::activeSearchTerm() const
     term.Trim(true);
     term.Trim(false);
     return term.Lower();
+}
+
+bool ModSortDialog::shouldShowOnlyEnabledMods() const
+{
+    return m_checkBoxOnlyEnabledMods != nullptr && m_checkBoxOnlyEnabledMods->IsChecked();
+}
+
+bool ModSortDialog::isListFiltered() const { return !activeSearchTerm().IsEmpty() || shouldShowOnlyEnabledMods(); }
+
+std::vector<std::wstring> ModSortDialog::selectedModNames() const
+{
+    std::vector<std::wstring> modNames;
+    long selectedIdx = -1;
+    while ((selectedIdx = m_listCtrl->GetNextItem(selectedIdx, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED)) != wxNOT_FOUND)
+        modNames.push_back(m_listCtrl->GetItemText(selectedIdx, 0).ToStdWstring());
+
+    return modNames;
+}
+
+void ModSortDialog::selectMods(const std::vector<std::wstring>& modNames)
+{
+    const std::unordered_set<std::wstring> modsToSelect(modNames.begin(), modNames.end());
+    for (long i = 0; i < m_listCtrl->GetItemCount(); ++i) {
+        const bool shouldSelect = modsToSelect.contains(m_listCtrl->GetItemText(i, 0).ToStdWstring());
+        m_listCtrl->SetItemState(i, shouldSelect ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+    }
+}
+
+void ModSortDialog::moveCachedRowsNextTo(const std::vector<std::wstring>& movedModNames,
+                                         const std::wstring& anchorModName,
+                                         bool isAfterAnchor)
+{
+    const std::unordered_set<std::wstring> movedMods(movedModNames.begin(), movedModNames.end());
+    const bool isAnchorKnown = std::ranges::any_of(
+        m_cachedRows, [&anchorModName](const CachedModRow& row) { return row.modName == anchorModName; });
+    if (movedMods.empty() || !isAnchorKnown)
+        return;
+
+    // The moved rows keep the order they have in the list.
+    std::vector<CachedModRow> movedRows;
+    movedRows.reserve(movedMods.size());
+    for (const auto& row : m_cachedRows)
+        if (movedMods.contains(row.modName))
+            movedRows.push_back(row);
+
+    // Every other row keeps its place; the moved ones go in at the anchor, which is one of them when the mods were
+    // dropped on themselves.
+    std::vector<CachedModRow> reorderedRows;
+    reorderedRows.reserve(m_cachedRows.size());
+    for (const auto& row : m_cachedRows) {
+        const bool isMoved = movedMods.contains(row.modName);
+        if (row.modName != anchorModName) {
+            if (!isMoved)
+                reorderedRows.push_back(row);
+            continue;
+        }
+
+        if (!isAfterAnchor)
+            reorderedRows.insert(reorderedRows.end(), movedRows.begin(), movedRows.end());
+        if (!isMoved)
+            reorderedRows.push_back(row);
+        if (isAfterAnchor)
+            reorderedRows.insert(reorderedRows.end(), movedRows.begin(), movedRows.end());
+    }
+
+    m_cachedRows = std::move(reorderedRows);
 }
 
 void ModSortDialog::reorderCachedRowsFromFilteredMove(const std::vector<std::wstring>& selectedModNames,

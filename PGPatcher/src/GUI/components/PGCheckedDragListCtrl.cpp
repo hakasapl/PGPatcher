@@ -214,16 +214,20 @@ void PGCheckedDragListCtrl::onMouseMotion(wxMouseEvent& event)
         wxRect itemRect;
         GetItemRect(dropTargetIndex, itemRect);
 
-        // Check if the mouse is in the top or bottom half of the item.
+        // Check if the mouse is in the top or bottom half of the item: the dragged items go right above or right below
+        // it.
         const int midPointY = itemRect.GetTop() + (itemRect.GetHeight() / 2);
         const auto curPosition = event.GetPosition().y;
         const bool targetingBottomHalf = curPosition > midPointY;
+        m_dropAnchorIndex = dropTargetIndex;
+        m_isDropAfterAnchor = targetingBottomHalf;
         if (targetingBottomHalf)
             dropTargetIndex++;
 
         m_targetLineIndex = dropTargetIndex;
     } else {
         m_targetLineIndex = -1;
+        m_dropAnchorIndex = -1;
     }
 
     event.Skip();
@@ -241,7 +245,8 @@ void PGCheckedDragListCtrl::onMouseLeftUp(wxMouseEvent& event)
         m_ghost = nullptr;
     }
 
-    if (m_draggedRows.empty() || m_targetLineIndex == -1) {
+    if (m_draggedRows.empty() || m_targetLineIndex == -1 || m_dropAnchorIndex < 0
+        || m_dropAnchorIndex >= GetItemCount()) {
         event.Skip();
         return;
     }
@@ -252,6 +257,9 @@ void PGCheckedDragListCtrl::onMouseLeftUp(wxMouseEvent& event)
     for (const auto& row : m_draggedRows)
         draggedIndices.push_back(row.index);
 
+    // The item dropped on is named before the move shifts the indices.
+    const wxString anchorText = GetItemText(m_dropAnchorIndex, 0);
+
     const auto newIdx = moveItems(draggedIndices, m_targetLineIndex);
 
     // Re-select the moved items.
@@ -259,13 +267,15 @@ void PGCheckedDragListCtrl::onMouseLeftUp(wxMouseEvent& event)
         SetItemState(idx, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
 
     // Fire custom event for the *last dragged item* (or the first, your choice).
-    PGCheckedDragListCtrlEvtItemDragged dragEvt(GetId(), draggedIndices.front(), m_targetLineIndex);
+    PGCheckedDragListCtrlEvtItemDragged dragEvt(
+        GetId(), draggedIndices.front(), m_targetLineIndex, anchorText, m_isDropAfterAnchor);
     dragEvt.SetEventObject(this);
     wxPostEvent(this, dragEvt);
 
     // Reset drag state.
     m_draggedRows.clear();
     m_targetLineIndex = -1;
+    m_dropAnchorIndex = -1;
 
     event.Skip();
 }
