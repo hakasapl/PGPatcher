@@ -154,8 +154,8 @@
         "tooltip": "仅当你希望在 Outfit Studio 中查看打补丁后的形态时才需要启用，游戏本身不需要"
       },
       "generateDynDOLOD": {
-        "label": "生成 DynDOLOD 文件",
-        "tooltip": "生成 DynDOLOD 生成过程所需的文件（仅 PBR 用户需要）"
+        "label": "仅生成 DynDOLOD 文件（供 PGLite 用户）",
+        "tooltip": "生成 DynDOLOD 生成过程所需的文件（仅当你同时使用 PGLite 和 PBR 时需要）"
       }
     },
     "browse": {
@@ -286,6 +286,10 @@
     "highlightNewMods": {
       "label": "高亮新 Mod",
       "tooltip": "高亮显示 PGPatcher 首次看到的 Mod"
+    },
+    "onlyShowEnabledMods": {
+      "label": "仅显示已启用的 Mod",
+      "tooltip": "隐藏已禁用的 Mod。你移动的 Mod 会放在被拖放目标的紧上方或紧下方；隐藏的 Mod 保持原位。"
     },
     "winningModsOnTop": "胜出的 Mod 在上",
     "losingModsOnBottom": "被覆盖的 Mod 在下",
@@ -420,6 +424,7 @@
     "status": {
       "applying": "正在应用，游戏已暂停：%s（%.1f 秒）",
       "applyingShort": "正在应用设置。",
+      "reloading": "正在应用，正在重新加载它修改的网格：已完成 %zu / %zu（%.1f 秒）",
       "working": "进行中",
       "waitingForData": "正在等待游戏数据。",
       "initializing": "正在加载，当前步骤：%s。",
@@ -448,6 +453,7 @@
     },
     "apply": {
       "applied": "已在 %.1f 秒内应用。此后加载的网格会使用新设置",
+      "appliedReloaded": "已在 %.1f 秒内应用。它修改过且已加载的网格已重新加载",
       "disabled": "PGLite 当前已禁用",
       "failed": "应用失败，请查看日志。",
       "loading": "加载界面期间无法应用。",
@@ -467,7 +473,13 @@
       "allowed": "已将 %s 从 PGLite 网格黑名单中移除。在 PGLite 菜单中按“应用”或下次启动游戏后生效。",
       "alreadyBlocked": "%s 已在 PGLite 网格黑名单中。",
       "notBlocked": "%s 在 PGLite 网格黑名单中没有单独的规则。",
-      "notWritten": "无法写入 PGLite 设置，请查看日志。黑名单未更改。"
+      "notWritten": "无法写入 PGLite 设置，请查看日志。黑名单未更改。",
+      "editHelp": "在所选对象的网格上打开 PGLite 编辑器；也可用后跟 Form ID 的引用或基础对象：pgedit 0001A2B3",
+      "editNotFound": "%s 不是游戏已加载的引用或基础对象的 Form ID。",
+      "editNoMesh": "未选中或指定任何带网格的对象。请在控制台打开时点击一个对象，或给出引用或基础对象的 Form ID：pgedit 0001A2B3",
+      "editNoMenu": "PGLite 编辑器不可用：PGLite 菜单无法安装，请查看日志。",
+      "editing": "正在 PGLite 编辑器中编辑 %s 的网格。",
+      "editNeedsFramework": "PGLite 编辑器需要 MeshReloadFramework 才能在游戏中显示更改。请安装后再使用 pgedit。"
     },
     "textureRules": {
       "description": "当自动检测出错时（极少发生），可用此功能告诉 PGLite 某张贴图的类型。输入贴图的完整路径，如 \"textures/armor/helmet.dds\"，然后选择贴图类型。此处不支持通配符。将贴图设为 \"unknown\" 可将其忽略。"
@@ -494,7 +506,7 @@
       "notice": "PGLite 已禁用，原因：%s。",
       "addressLibraryMissing": "缺少适用于此游戏版本的 Address Library（%s）",
       "noMessaging": "SKSE 消息接口不可用",
-      "offlineOutput": "加载顺序中存在未启用“生成 DynDOLOD 文件”选项生成的离线 PGPatcher 输出；请启用该选项后重新生成，或禁用该 Mod",
+      "offlineOutput": "加载顺序中存在未启用“仅生成 DynDOLOD 文件”选项生成的离线 PGPatcher 输出；请启用该选项后重新生成，或禁用该 Mod",
       "autoParallax": "已安装 Auto Parallax，它会修改相同的材质",
       "noShaderFramework": "既未加载 Community Shaders 也未加载 ENB，而打补丁后的材质需要其中之一",
       "initializationFailed": "其初始化失败：%s",
@@ -508,7 +520,67 @@
       "readingMeshes": "正在读取网格",
       "registeringFacegenStreams": "正在注册 FaceGen 数据流",
       "loadingTruePBRConfigs": "正在加载 TruePBR 配置",
-      "orderingMods": "正在排序 Mod"
+      "orderingMods": "正在排序 Mod",
+      "patchingLoadedMeshes": "正在为已加载的网格打补丁"
+    },
+    "editor": {
+      "title": "PGLite 编辑器",
+      "target": "正在编辑：%s",
+      "mesh": "网格：%s",
+      "original": "补丁来源：%s",
+      "analyzing": "正在读取网格...",
+      "notReady": "PGLite 尚未就绪，或已被禁用。",
+      "notPatched": "PGLite 不会为此网格打补丁：网格规则或记录类型设置将其排除、引擎无法加载它，或 PGLite 已被禁用。",
+      "meshesIgnored": "此网格所属的 Mod 在冲突管理器中设置了忽略网格。",
+      "unreadable": "无法读取此网格，请查看日志。",
+      "noShapes": "此网格没有 PGLite 可以打补丁的形状。",
+      "shape": "形状",
+      "shapeLabel": "%s（块 %u）",
+      "shapeLabelTexture": "%s（块 %u，%s）",
+      "shader": "着色器：%s",
+      "shaderPBR": "PBR",
+      "shaderComplexMaterial": "复杂材质",
+      "shaderParallax": "视差",
+      "shaderUpgraded": "复杂材质，由视差升级而来",
+      "shaderNone": "无",
+      "noMatch": "没有适用于此形状的 PBR、复杂材质或视差匹配。",
+      "pbrInMesh": "此网格本身已是 PBR：没有 PBR JSON 的条目适用于此形状。",
+      "file": "文件：%s",
+      "fileMod": "文件：%s（%s）",
+      "fileNew": "文件：%s（尚不存在：保存到 JSON 会创建它）",
+      "textureDisabled": "%s 已被其 JSON 禁用。清除 disabled 并应用即可重新使用它。",
+      "upgradedNote": "“将视差升级为复杂材质”会根据此形状的高度图生成其复杂材质贴图，而该贴图不会读取任何复杂材质 JSON。",
+      "unparsable": "无法解析该文件。请先在文本编辑器中修正。",
+      "unsaved": "有未保存的更改",
+      "reset": "重置",
+      "excludedBy": "当 %s 开启时不可用：PBR 形状只能使用多层、闪点和绒毛中的一种。关闭 %s 即可使用此项。",
+      "sectionGeneral": "常规",
+      "sectionTextures": "贴图",
+      "sectionEmissive": "自发光",
+      "sectionParallax": "视差",
+      "sectionSubsurface": "次表面散射",
+      "sectionMultilayer": "多层",
+      "sectionGlint": "闪点",
+      "sectionFuzz": "绒毛",
+      "sectionVertexColors": "顶点颜色",
+      "sectionAlpha": "Alpha 属性",
+      "sectionComplexMaterial": "复杂材质 JSON",
+      "sectionParallaxJSON": "视差 JSON",
+      "apply": "应用",
+      "applying": "正在应用...",
+      "applied": "已应用：%zu 个已加载的网格将重新加载。",
+      "nothingToApply": "没有可应用的更改。",
+      "counting": "正在统计已加载的网格...",
+      "reloadCount": "应用会重新加载 %zu 个已加载的网格。",
+      "reloadCountAuto": "输入数值后会立即应用，并重新加载 %zu 个已加载的网格。",
+      "autoUpdate": "自动更新",
+      "save": "保存到 JSON",
+      "saved": "已保存 %zu 个文件。",
+      "saveFailed": "无法写入 %s，请查看日志。",
+      "missingTextures": "未应用：所需的贴图不存在时 PBR 补丁器会跳过该条目，而该形状将失去 PBR。缺失：%s。请添加贴图，或将数值改回。",
+      "saveRefused": "未保存：%s 中的某项更改无法应用。",
+      "applyFailed": "未应用：更改失败，请查看 PGLite.log。修改数值后可重试。",
+      "noTarget": "未选择任何要编辑的对象，请使用 pgedit 命令。"
     }
   }
 }
