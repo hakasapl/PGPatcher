@@ -221,7 +221,8 @@ bool unlinkShaderControllers(nifly::NifFile& nif,
 /// @param nifShape the shape
 /// @param[in] slot texture slot
 /// @param[in] texturePath the path to set
-/// @return true if the slot changed (compared without regard to case)
+/// @return true if the slot changed: paths are compared as the engine loads them (see resolvedTexturePath()), and a
+/// slot that already loads the texture keeps the path it stores
 bool setTextureSlot(nifly::NifFile* nif,
                     nifly::NiShape* nifShape,
                     const PGEnums::TextureSlots& slot,
@@ -235,7 +236,8 @@ bool setTextureSlot(nifly::NifFile* nif,
 /// @param nifShape the shape
 /// @param[in] slot texture slot
 /// @param[in] texturePath the path to set
-/// @return true if the slot changed (compared without regard to case)
+/// @return true if the slot changed: paths are compared as the engine loads them (see resolvedTexturePath()), and a
+/// slot that already loads the texture keeps the path it stores
 bool setTextureSlot(nifly::NifFile* nif,
                     nifly::NiShape* nifShape,
                     const PGEnums::TextureSlots& slot,
@@ -248,7 +250,8 @@ bool setTextureSlot(nifly::NifFile* nif,
 /// @param nif the NIF
 /// @param nifShape the shape
 /// @param[in] newSlots textures to set
-/// @return true if any slot changed (compared without regard to case)
+/// @return true if any slot changed: paths are compared as the engine loads them (see resolvedTexturePath()), and a
+/// slot that already loads its texture keeps the path it stores
 bool setTextureSlots(nifly::NifFile* nif,
                      nifly::NiShape* nifShape,
                      const PGTypes::TextureSet& newSlots);
@@ -266,11 +269,24 @@ bool setTextureSlotCount(nifly::NifFile& nif,
                          nifly::NiShape& nifShape,
                          uint32_t slotCount);
 
+/// @brief Get the path of the texture the engine loads for a texture path stored in a NIF
+///
+/// The engine looks every texture up below the textures folder. A path that starts with "textures\" is used as it
+/// is; any other path is cut to start at its first "textures" folder, so the "skyrimhd\build\pc\data\textures\..." and
+/// "data\textures\..." paths of vanilla meshes load from the textures folder, and a path without one gets "textures\"
+/// prepended. A path that starts with "t" is never cut: it is used as it is or gets "textures\" prepended, as the
+/// engine does. Forward slashes become backslashes, which the engine's file lookup treats the same.
+///
+/// @param[in] texturePath the path as it is stored (any case)
+/// @return the lower case path, empty if texturePath is empty
+std::string resolvedTexturePath(std::string texturePath);
+
 /// @brief Get the texture of one slot of a shape
 /// @param nif the NIF
 /// @param nifShape the shape
 /// @param[in] slot the slot
-/// @return the lower case texture path, empty if the slot is empty
+/// @return the path of the texture the engine loads for the slot (see resolvedTexturePath()), empty if the slot is
+/// empty
 std::string textureSlot(const nifly::NifFile* nif,
                         nifly::NiShape* nifShape,
                         const PGEnums::TextureSlots& slot);
@@ -278,7 +294,8 @@ std::string textureSlot(const nifly::NifFile* nif,
 /// @brief Get every texture slot of a shape
 /// @param nif the NIF
 /// @param nifShape the shape
-/// @return lower case texture paths by slot, empty for empty or missing slots
+/// @return the paths of the textures the engine loads by slot (see resolvedTexturePath()), empty for empty or missing
+/// slots
 PGTypes::TextureSet textureSlots(const nifly::NifFile* nif,
                                  nifly::NiShape* nifShape);
 

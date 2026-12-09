@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- [Common] Texture paths in meshes are read the way the game reads them, so shapes of vanilla meshes whose paths start with `skyrimhd\build\pc\data\` or `data\` (and paths missing `textures\`) are patched now, and Disable Pre-Patched Materials keeps parallax whose height map such a path points to
+
 ## [2.5.0] - 2026-11-30
 
 - [PGLite] Clicking apply will now hot-reload meshes in the scene (requires Mesh Reload Framework)

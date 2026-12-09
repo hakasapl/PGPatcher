@@ -224,6 +224,35 @@ TEST_F(PatcherMeshPreStockMarkerTest,
 }
 
 TEST_F(PatcherMeshPreStockMarkerTest,
+       StockPathsAreKeptAsStoredAndRestoredResolved)
+{
+    // Vanilla meshes store the folder their textures were built in.
+    auto* vanilla = m_builder.addShape(
+        "Vanilla", slots(L"SkyrimHD\\build\\pc\\data\\textures\\a\\stone.dds", L"data\\textures\\a\\stone_n.dds"));
+    const auto stock = Marker::captureStock(nif(), *vanilla);
+    EXPECT_EQ(stock["textures"]["0"], "skyrimhd\\build\\pc\\data\\textures\\a\\stone.dds");
+    EXPECT_EQ(stock["textures"]["1"], "data\\textures\\a\\stone_n.dds");
+
+    // A patch of the diffuse leaves the normal path as stored, so only the diffuse differs from the stock state.
+    auto patchedSlots = PGNIFUtil::textureSlots(&nif(), vanilla);
+    patchedSlots[0] = L"textures\\a\\patched.dds";
+    EXPECT_TRUE(PGNIFUtil::setTextureSlots(&nif(), vanilla, patchedSlots));
+    const auto differences = Marker::diffStock(nif(), *vanilla, stock);
+    EXPECT_EQ(differences["textures"],
+              nlohmann::json({ { "0", "skyrimhd\\build\\pc\\data\\textures\\a\\stone.dds" } }));
+    Marker::writeMarker(nif(), *vanilla, differences);
+
+    // Reverting writes the stored path back, and the patchers see it resolved.
+    Marker patcher(meshPath, &nif());
+    auto current = PGNIFUtil::textureSlots(&nif(), vanilla);
+    EXPECT_TRUE(patcher.applyPatch(current, *vanilla));
+    EXPECT_EQ(current, slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
+    std::string diffuse;
+    nif().GetTextureSlot(vanilla, diffuse, 0);
+    EXPECT_EQ(diffuse, "skyrimhd\\build\\pc\\data\\textures\\a\\stone.dds");
+}
+
+TEST_F(PatcherMeshPreStockMarkerTest,
        BodySlideShapeDataGetsAMarkerThatIsTrimmedAfterPatching)
 {
     Marker patcher(meshPath, &nif());
