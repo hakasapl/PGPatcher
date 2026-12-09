@@ -7,6 +7,7 @@
 #include "NIFBuilder.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
+#include "PGPlugin.hpp"
 #include "TestUtil.hpp"
 #include "patchers/PatcherMeshShaderComplexMaterial.hpp"
 #include "patchers/PatcherTextureHookFixSSS.hpp"
@@ -262,6 +263,39 @@ TEST_F(PatcherMeshPrePostTest,
     EXPECT_FALSE(patcher.applyPatch(parallax, *m_shape));
     auto* effect = m_builder.addEffectShape("Glow", "textures\\a\\stone.dds");
     EXPECT_FALSE(patcher.applyPatch(parallax, *effect));
+}
+
+TEST_F(PatcherMeshPrePostTest,
+       RestoreDefaultShadersRevertsParallaxOfSinglePassMaterialUses)
+{
+    PatcherMeshPostRestoreDefaultShaders patcher(meshPath, &m_builder.nif());
+    PGPlugin::MeshUseAttributes singlePass;
+    singlePass.isSinglepassMATO = true;
+    singlePass.recType = PGPlugin::ModelRecordType::StaticObject;
+    patcher.setMeshUse(singlePass);
+
+    // The engine draws a single pass material object with projected UVs, which parallax cannot be combined with, so
+    // an existing height map does not keep the shader.
+    m_shader->SetShaderType(nifly::BSLSP_PARALLAX);
+    PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF1_PARALLAX);
+    auto parallax = slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds");
+    parallax[3] = L"textures\\a\\stone_p.dds";
+    EXPECT_TRUE(patcher.applyPatch(parallax, *m_shape));
+    EXPECT_EQ(m_shader->GetShaderType(), nifly::BSLSP_DEFAULT);
+    EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF1_PARALLAX));
+    EXPECT_TRUE(parallax[3].empty());
+    EXPECT_EQ(parallax[0], L"textures\\a\\stone.dds");
+    EXPECT_EQ(parallax[1], L"textures\\a\\stone_n.dds");
+
+    // An environment map with its textures is not affected by the use.
+    m_shader->SetShaderType(nifly::BSLSP_ENVMAP);
+    PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF1_ENVIRONMENT_MAPPING);
+    auto envMap = slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds");
+    envMap[4] = L"textures\\cubemaps\\c_e.dds";
+    envMap[5] = L"textures\\a\\stone_m.dds";
+    EXPECT_FALSE(patcher.applyPatch(envMap, *m_shape));
+    EXPECT_EQ(m_shader->GetShaderType(), nifly::BSLSP_ENVMAP);
+    EXPECT_EQ(envMap[5], L"textures\\a\\stone_m.dds");
 }
 
 TEST_F(PatcherMeshPrePostTest,

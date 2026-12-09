@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- [Common] Disable Pre-Patched Materials now also removes parallax from meshes of statics with a single pass material such as snow, which cannot render parallax, like Auto Parallax does
+
 ## [2.5.0] - 2026-11-30
 
 - [PGLite] Clicking apply will now hot-reload meshes in the scene (requires Mesh Reload Framework)
