@@ -12,7 +12,8 @@
 /**
  * @class PatcherMeshPostRestoreDefaultShaders
  * @brief Post patcher that reverts parallax and environment map shaders whose textures do not exist in the load order
- * to the default shader, so pre-patched meshes do not keep a shader without its textures
+ * to the default shader, so pre-patched meshes do not keep a shader without its textures. Parallax is also reverted
+ * for a single pass material object use, which the engine cannot draw with parallax.
  */
 class PatcherMeshPostRestoreDefaultShaders : public PatcherMeshPost {
 public:
@@ -33,7 +34,8 @@ public:
                                          nifly::NifFile* nif);
 
     /**
-     * @brief Restore the default shader when the shape's parallax or complex material textures are missing
+     * @brief Restore the default shader when the shape's parallax or complex material textures are missing, or when a
+     * parallax shape is patched for a single pass material object use
      *
      * @param[in,out] slots Texture slots of the shape, the slots of the removed shader are cleared
      * @param nifShape Shape to patch
@@ -46,14 +48,19 @@ public:
 private:
     /**
      * @brief Restores the default shader on a shape that currently uses the Parallax shader type,
-     *        when the referenced parallax texture does not actually exist.
+     *        when the referenced parallax texture does not actually exist or the use is a single pass material object.
      *
-     * @param slots      Texture slot set for the shape (parallax slot is cleared on success).
-     * @param shaderProp The BSLightingShaderProperty to inspect and potentially modify.
+     * A single pass material object, such as the snow of a static, makes the engine draw the shape with projected UVs,
+     * and no parallax shader permutation has them. Auto Parallax removes parallax from these shapes in game too.
+     *
+     * @param slots            Texture slot set for the shape (parallax slot is cleared on success).
+     * @param shaderProp       The BSLightingShaderProperty to inspect and potentially modify.
+     * @param isSinglepassMATO Whether the shape is patched for a single pass material object use.
      * @return true if the shader was restored to default; false if no change was made.
      */
     static bool restoreDefaultShaderFromParallax(PGTypes::TextureSet& slots,
-                                                 nifly::BSLightingShaderProperty& shaderProp);
+                                                 nifly::BSLightingShaderProperty& shaderProp,
+                                                 bool isSinglepassMATO);
 
     /**
      * @brief Restores the default shader on a shape that currently uses the environment map shader type, when the

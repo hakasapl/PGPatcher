@@ -232,17 +232,18 @@ protected:
     /// @brief Runs a mesh through the shape pipeline for one plugin use.
     static PGPatcher::MeshMeta runPipeline(nifly::NifFile& nif,
                                            std::unordered_map<unsigned,
-                                                              PGTypes::TextureSet>& alternateTextures)
+                                                              PGTypes::TextureSet>& alternateTextures,
+                                           const PGPlugin::MeshUseAttributes& use = PGPlugin::MeshUseAttributes())
     {
         PGPatcher::MeshMeta meta;
         std::unordered_set<unsigned> nonAltTexShapes;
         const bool isProcessed = PGPatcher::processNIF(L"meshes\\pgtest\\ignored.nif",
                                                        &nif,
                                                        meta,
-                                                       PGPlugin::MeshUseAttributes(),
-                                                       false,
+                                                       use,
+                                                       use.isSinglepassMATO,
                                                        FormKey(),
-                                                       PGPlugin::ModelRecordType::Unknown,
+                                                       use.recType,
                                                        alternateTextures,
                                                        nonAltTexShapes);
         EXPECT_TRUE(isProcessed);
@@ -469,6 +470,46 @@ TEST_F(PGPatcherTest,
     EXPECT_EQ(builder.lightingShader(plain)->GetShaderType(), nifly::BSLSP_ENVMAP);
     EXPECT_EQ(PGNIFUtil::textureSlots(&nif, plain)[5], L"textures\\pgtest\\stone_m.dds");
     EXPECT_NE(PatcherMeshPreStockMarker::findMarker(nif, *plain), nullptr);
+}
+
+TEST_F(PGPatcherTest,
+       PrePatchedParallaxIsRemovedForSinglePassMaterialUses)
+{
+    // The wood mesh as a parallax mod ships it, with a height map that exists.
+    auto woodSlots = slots(L"textures\\pgtest\\wood.dds", L"textures\\pgtest\\wood_n.dds");
+    woodSlots[3] = L"textures\\pgtest\\wood_p.dds";
+
+    const auto patchFor = [&woodSlots](bool isSinglepassMATO) {
+        NIFBuilder builder;
+        auto* const shape = builder.addShape("Shape", woodSlots, nifly::BSLSP_PARALLAX);
+        PGNIFUtil::setShaderFlag(builder.lightingShader(shape), nifly::SLSF1_PARALLAX);
+
+        PGPlugin::MeshUseAttributes use;
+        use.isSinglepassMATO = isSinglepassMATO;
+        use.recType = PGPlugin::ModelRecordType::StaticObject;
+        std::unordered_map<unsigned, PGTypes::TextureSet> alternateTextures;
+        const auto meta = runPipeline(builder.nif(), alternateTextures, use);
+
+        const auto* const shader = builder.lightingShader(shape);
+        return std::make_tuple(shader->GetShaderType(),
+                               PGNIFUtil::hasShaderFlag(shader, nifly::SLSF1_PARALLAX),
+                               PGNIFUtil::textureSlots(&builder.nif(), shape),
+                               meta.shapeMeta.at(0).postPatchersApplied);
+    };
+
+    // A static without a single pass material object keeps parallax.
+    const auto [plainType, isPlainParallax, plainSlots, plainPostPatchers] = patchFor(false);
+    EXPECT_EQ(plainType, nifly::BSLSP_PARALLAX);
+    EXPECT_TRUE(isPlainParallax);
+    EXPECT_EQ(plainSlots, woodSlots);
+    EXPECT_TRUE(plainPostPatchers.empty());
+
+    // A static with one gets the default shader, as Auto Parallax gives it in game.
+    const auto [singlePassType, isSinglePassParallax, singlePassSlots, singlePassPostPatchers] = patchFor(true);
+    EXPECT_EQ(singlePassType, nifly::BSLSP_DEFAULT);
+    EXPECT_FALSE(isSinglePassParallax);
+    EXPECT_EQ(singlePassSlots, slots(L"textures\\pgtest\\wood.dds", L"textures\\pgtest\\wood_n.dds"));
+    EXPECT_EQ(singlePassPostPatchers, (std::vector<std::string> { "RestoreDefaultShaders" }));
 }
 
 TEST_F(PGPatcherTest,
