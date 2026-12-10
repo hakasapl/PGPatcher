@@ -3,6 +3,7 @@
 ## UNRELEASED
 
 - [Common] Disable Pre-Patched Materials now also removes parallax from meshes of statics with a single pass material such as snow, which cannot render parallax, like Auto Parallax does
+- [PGLite] Meshes are patched when they are read instead of when they are opened, which fixes very long startup times with mods that check whether many meshes exist (Race Distribution Framework)
 
 ## [2.5.0] - 2026-11-30
 

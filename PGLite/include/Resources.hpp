@@ -5,7 +5,9 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -88,6 +90,14 @@ public:
      * again, so a grass stream registered after that is read only once this ran. Takes the registry locks itself.
      */
     static void refreshGrassStreams();
+
+    /**
+     * @brief Opens a stream for the size of its contents and closes it.
+     *
+     * @param stream The stream, which must not be open.
+     * @return The size, or nothing if the stream cannot be opened.
+     */
+    [[nodiscard]] static std::optional<std::uint32_t> streamSize(RE::BSResource::Stream& stream);
 
     /**
      * @brief Opens a stream, reads it to the end and closes it.
