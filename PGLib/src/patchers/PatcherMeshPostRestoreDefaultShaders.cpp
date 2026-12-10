@@ -41,7 +41,7 @@ bool PatcherMeshPostRestoreDefaultShaders::applyPatch(PGTypes::TextureSet& slots
     if (!nifShaderBSLSP)
         return false;
 
-    if (restoreDefaultShaderFromParallax(slots, *nifShaderBSLSP))
+    if (restoreDefaultShaderFromParallax(slots, *nifShaderBSLSP, meshUse().isSinglepassMATO))
         return true;
 
     if (restoreDefaultShaderFromComplexMaterial(slots, *nifShaderBSLSP))
@@ -51,7 +51,8 @@ bool PatcherMeshPostRestoreDefaultShaders::applyPatch(PGTypes::TextureSet& slots
 }
 
 bool PatcherMeshPostRestoreDefaultShaders::restoreDefaultShaderFromParallax(PGTypes::TextureSet& slots,
-                                                                            nifly::BSLightingShaderProperty& shaderProp)
+                                                                            nifly::BSLightingShaderProperty& shaderProp,
+                                                                            bool isSinglepassMATO)
 {
     auto* pgd = PGGlobals::pgd();
 
@@ -61,12 +62,14 @@ bool PatcherMeshPostRestoreDefaultShaders::restoreDefaultShaderFromParallax(PGTy
     // This is parallax type, check the _p texture to see if it exists.
     const auto& parallaxTex = StringUtil::toLowerASCIIFast(slots.at(static_cast<int>(PGEnums::TextureSlots::Parallax)));
 
-    if (pgd->isFile(parallaxTex)) {
+    // A single pass material object draws the shape with projected UVs, which no parallax shader permutation has, so
+    // the shape loses parallax even when its height map exists.
+    if (!isSinglepassMATO && pgd->isFile(parallaxTex)) {
         // Definitely a parallax map, no need to disable.
         return false;
     }
 
-    // Not a parallax map, restore to default shader.
+    // Not a parallax map, or one the shape cannot use: restore to default shader.
     shaderProp.SetShaderType(nifly::BSLSP_DEFAULT);
     PGNIFUtil::clearShaderFlag(&shaderProp, nifly::SLSF1_PARALLAX);
 
