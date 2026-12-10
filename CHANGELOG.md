@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+## [2.6.0] - 2026-12-10
+
 - [PGLite] Meshes are now only patched when they are read instead of when they are opened
 - [Common] Fixed some textures being skipped due to PG not reading them as the engine would (some paths the engine accepted before but PG rejected)
 - [Common] Disable Pre-Patched Materials patcher now also removes parallax from meshes of statics with a single pass material
