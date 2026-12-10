@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -90,6 +91,17 @@ void Resources::refreshGrassStreams()
         REL::VariantID(preloadGrassSEID, preloadGrassAEID, preloadGrassVROffset).address()
     };
     preloadGrass(RE::BGSGrassManager::GetSingleton());
+}
+
+std::optional<std::uint32_t> Resources::streamSize(RE::BSResource::Stream& stream)
+{
+    if (stream.DoOpen() != RE::BSResource::ErrorCode::kNone)
+        return std::nullopt;
+
+    // DoOpen sets the size of the contents.
+    const auto size = stream.totalSize;
+    stream.DoClose();
+    return size;
 }
 
 bool Resources::readStream(RE::BSResource::Stream& stream,
