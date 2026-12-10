@@ -334,6 +334,103 @@ TEST(PGNIFUtilTest,
 }
 
 TEST(PGNIFUtilTest,
+     ResolvedTexturePathsAreTheTexturesTheEngineLoads)
+{
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("textures\\a\\stone.dds"), "textures\\a\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("Textures\\A\\Stone.DDS"), "textures\\a\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath(""), "");
+
+    // Vanilla meshes store the folder their textures were built in, and facegen meshes start at the data folder.
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("SkyrimHD\\build\\PC\\data\\textures\\clutter\\carrot01.dds"),
+              "textures\\clutter\\carrot01.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data\\textures\\a\\stone_n.dds"), "textures\\a\\stone_n.dds");
+
+    // A path without the folder is relative to it.
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("a\\stone.dds"), "textures\\a\\stone.dds");
+
+    // A leading separator and forward slashes.
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("\\textures\\a\\stone.dds"), "textures\\a\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data/textures/a/stone.dds"), "textures\\a\\stone.dds");
+
+    // The first textures folder counts, and only a folder of that exact name does.
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data\\textures\\a\\textures\\stone.dds"),
+              "textures\\a\\textures\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data\\mytextures\\stone.dds"), "textures\\data\\mytextures\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data\\textures2\\stone.dds"), "textures\\data\\textures2\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("data\\textures"), "textures\\data\\textures");
+
+    // The engine does not search a path that starts with "t" for the folder, so these load from a folder that the
+    // path itself names, as in game.
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("tes\\textures\\stone.dds"), "textures\\tes\\textures\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath("textures/a/stone.dds"), "textures\\textures\\a\\stone.dds");
+
+    // A resolved path resolves to itself.
+    const auto resolved = PGNIFUtil::resolvedTexturePath(R"(skyrimhd\build\pc\data\textures\a\stone.dds)");
+    EXPECT_EQ(PGNIFUtil::resolvedTexturePath(resolved), resolved);
+}
+
+TEST(PGNIFUtilTest,
+     TextureSlotGettersResolveThePathsTheMeshStores)
+{
+    NIFBuilder builder;
+    PGTypes::TextureSet stored;
+    stored[0] = L"SkyrimHD\\build\\pc\\data\\textures\\a\\stone.dds";
+    stored[1] = L"data\\textures\\a\\stone_n.dds";
+    stored[3] = L"a\\stone_p.dds";
+    auto* shape = builder.addShape("Stone", stored);
+
+    EXPECT_EQ(PGNIFUtil::textureSlot(&builder.nif(), shape, TextureSlots::Diffuse), "textures\\a\\stone.dds");
+    EXPECT_EQ(PGNIFUtil::textureSlot(&builder.nif(), shape, TextureSlots::Normal), "textures\\a\\stone_n.dds");
+    EXPECT_EQ(PGNIFUtil::textureSlot(&builder.nif(), shape, TextureSlots::Parallax), "textures\\a\\stone_p.dds");
+    EXPECT_EQ(PGNIFUtil::textureSlot(&builder.nif(), shape, TextureSlots::Glow), "");
+
+    PGTypes::TextureSet expected;
+    expected[0] = L"textures\\a\\stone.dds";
+    expected[1] = L"textures\\a\\stone_n.dds";
+    expected[3] = L"textures\\a\\stone_p.dds";
+    EXPECT_EQ(PGNIFUtil::textureSlots(&builder.nif(), shape), expected);
+
+    const auto bases = PGNIFUtil::searchPrefixes(builder.nif(), shape);
+    EXPECT_EQ(bases[0], L"textures\\a\\stone");
+    EXPECT_EQ(bases[1], L"textures\\a\\stone");
+    EXPECT_EQ(bases[2], L"");
+    EXPECT_EQ(bases[3], L"textures\\a\\stone");
+}
+
+TEST(PGNIFUtilTest,
+     TextureSlotSettersKeepStoredPathsThatLoadTheSameTexture)
+{
+    NIFBuilder builder;
+    PGTypes::TextureSet stored;
+    stored[0] = L"SkyrimHD\\build\\pc\\data\\textures\\a\\stone.dds";
+    stored[1] = L"data\\textures\\a\\stone_n.dds";
+    auto* shape = builder.addShape("Stone", stored);
+    auto& nif = builder.nif();
+    const auto storedSlot = [&nif, shape](unsigned slot) {
+        std::string texture;
+        nif.GetTextureSlot(shape, texture, slot);
+        return texture;
+    };
+
+    // Writing back the slots as they resolve changes nothing.
+    const auto numBlocks = nif.GetHeader().GetNumBlocks();
+    EXPECT_FALSE(PGNIFUtil::setTextureSlots(&nif, shape, PGNIFUtil::textureSlots(&nif, shape)));
+    EXPECT_FALSE(PGNIFUtil::setTextureSlot(&nif, shape, TextureSlots::Normal, std::string("textures\\a\\stone_n.dds")));
+    EXPECT_EQ(nif.GetHeader().GetNumBlocks(), numBlocks);
+
+    // A change to one slot leaves the others as the mesh stores them.
+    EXPECT_TRUE(
+        PGNIFUtil::setTextureSlot(&nif, shape, TextureSlots::Parallax, std::wstring(L"textures\\a\\stone_p.dds")));
+    EXPECT_EQ(storedSlot(0), "SkyrimHD\\build\\pc\\data\\textures\\a\\stone.dds");
+    EXPECT_EQ(storedSlot(1), "data\\textures\\a\\stone_n.dds");
+    EXPECT_EQ(storedSlot(3), "textures\\a\\stone_p.dds");
+
+    // A path that loads another texture is written.
+    EXPECT_TRUE(PGNIFUtil::setTextureSlot(&nif, shape, TextureSlots::Diffuse, std::string("textures\\b\\stone.dds")));
+    EXPECT_EQ(storedSlot(0), "textures\\b\\stone.dds");
+}
+
+TEST(PGNIFUtilTest,
      TextureSlotSettersReportChangesIgnoringCase)
 {
     NIFBuilder builder;

@@ -2,6 +2,7 @@
 
 ## UNRELEASED
 
+- [Common] Texture paths in meshes are read the way the game reads them, so shapes of vanilla meshes whose paths start with `skyrimhd\build\pc\data\` or `data\` (and paths missing `textures\`) are patched now, and Disable Pre-Patched Materials keeps parallax whose height map such a path points to
 - [Common] Disable Pre-Patched Materials now also removes parallax from meshes of statics with a single pass material such as snow, which cannot render parallax, like Auto Parallax does
 - [PGLite] Meshes are patched when they are read instead of when they are opened, which fixes very long startup times with mods that check whether many meshes exist (Race Distribution Framework)
 

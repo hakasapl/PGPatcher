@@ -434,11 +434,13 @@ bool PatcherMeshPreStockMarker::restoreStock(nifly::NifFile& nif,
                 if (!end || *end || slot >= numTextureSlots)
                     continue;
 
-                const auto stockTexture
-                    = StringUtil::toLowerASCIIFast(StringUtil::utf8toUTF16(texture.get<std::string>()));
+                // The stock path is written back as it was stored, and the patchers see it resolved, like every slot
+                // read from a NIF.
+                const auto& stockPath = texture.get_ref<const std::string&>();
+                const auto stockTexture = StringUtil::toLowerASCIIFast(StringUtil::utf8toUTF16(stockPath));
                 isChanged |= PGNIFUtil::setTextureSlot(
                     &nif, &nifShape, static_cast<PGEnums::TextureSlots>(slot), stockTexture);
-                slots.at(slot) = stockTexture;
+                slots.at(slot) = StringUtil::utf8toUTF16(PGNIFUtil::resolvedTexturePath(stockPath));
             }
         }
     }

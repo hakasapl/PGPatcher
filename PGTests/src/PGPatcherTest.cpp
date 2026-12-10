@@ -719,6 +719,46 @@ TEST_F(PGPatcherTest,
 }
 
 TEST_F(PGPatcherTest,
+       VanillaStyleSlotPathsMatchTheTexturesTheEngineLoads)
+{
+    // Vanilla meshes store the folder their textures were built in; the engine loads them from the textures folder.
+    NIFBuilder builder;
+    auto* const shape = builder.addShape("Shape",
+                                         slots(L"SkyrimHD\\build\\pc\\data\\textures\\pgtest\\wood.dds",
+                                               L"skyrimhd\\build\\pc\\data\\textures\\pgtest\\wood_n.dds"));
+    std::ignore = runPipeline(builder.nif());
+
+    // The height map of the wood is found, and the paths the shape had stay as the mesh stores them.
+    EXPECT_EQ(builder.lightingShader(shape)->GetShaderType(), nifly::BSLSP_PARALLAX);
+    EXPECT_EQ(PGNIFUtil::textureSlot(&builder.nif(), shape, TextureSlots::Parallax), "textures\\pgtest\\wood_p.dds");
+    std::string diffuse;
+    builder.nif().GetTextureSlot(shape, diffuse, 0);
+    EXPECT_EQ(diffuse, "SkyrimHD\\build\\pc\\data\\textures\\pgtest\\wood.dds");
+}
+
+TEST_F(PGPatcherTest,
+       PrePatchedParallaxIsKeptWhenItsHeightPathResolvesToAHeightMap)
+{
+    // A parallax mod's mesh with vanilla style paths, whose height map does not share the diffuse's name.
+    auto plainSlots = slots(L"skyrimhd\\build\\pc\\data\\textures\\pgtest\\plain.dds",
+                            L"skyrimhd\\build\\pc\\data\\textures\\pgtest\\plain_n.dds");
+    plainSlots[3] = L"skyrimhd\\build\\pc\\data\\textures\\pgtest\\wood_p.dds";
+    NIFBuilder builder;
+    auto* const shape = builder.addShape("Shape", plainSlots, nifly::BSLSP_PARALLAX);
+    PGNIFUtil::setShaderFlag(builder.lightingShader(shape), nifly::SLSF1_PARALLAX);
+    const auto meta = runPipeline(builder.nif());
+
+    // Disable Pre-Patched Materials finds the height map the engine loads, so the shape keeps parallax.
+    const auto* const shader = builder.lightingShader(shape);
+    EXPECT_EQ(shader->GetShaderType(), nifly::BSLSP_PARALLAX);
+    EXPECT_TRUE(PGNIFUtil::hasShaderFlag(shader, nifly::SLSF1_PARALLAX));
+    EXPECT_TRUE(meta.shapeMeta.at(0).postPatchersApplied.empty());
+    std::string height;
+    builder.nif().GetTextureSlot(shape, height, 3);
+    EXPECT_EQ(height, "skyrimhd\\build\\pc\\data\\textures\\pgtest\\wood_p.dds");
+}
+
+TEST_F(PGPatcherTest,
        MeshesOfAModWithIgnoredMeshesAreNotPatched)
 {
     static constexpr const wchar_t* archivedPath = L"meshes\\pgignored\\archived.nif";

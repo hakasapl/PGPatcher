@@ -60,7 +60,8 @@ bool isShaderEqual(const nifly::BSLightingShaderProperty& shaderA,
  *
  * @param nif NIF the shape belongs to
  * @param nifShape Shape to serialize
- * @return JSON object with the lower case path of every slot, keyed by slot index
+ * @return JSON object with the lower case path of every slot as the shape stores it (not resolved, see
+ * PGNIFUtil::resolvedTexturePath()), keyed by slot index
  */
 nlohmann::json textureSlotsToJSON(const nifly::NifFile& nif,
                                   nifly::NiShape& nifShape);

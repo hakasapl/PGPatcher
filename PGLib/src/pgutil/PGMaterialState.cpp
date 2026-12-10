@@ -308,11 +308,17 @@ bool PGMaterialState::isShaderEqual(const nifly::BSLightingShaderProperty& shade
 nlohmann::json PGMaterialState::textureSlotsToJSON(const nifly::NifFile& nif,
                                                    nifly::NiShape& nifShape)
 {
-    const auto slots = PGNIFUtil::textureSlots(&nif, &nifShape);
-
+    // The paths are kept as the mesh stores them rather than resolved like PGNIFUtil::textureSlots() resolves them, so
+    // restoring a slot writes back the string it had.
     nlohmann::json out = nlohmann::json::object();
-    for (unsigned slot = 0; slot < numTextureSlots; slot++)
-        out[std::to_string(slot)] = StringUtil::utf16toUTF8(slots.at(slot));
+    for (unsigned slot = 0; slot < numTextureSlots; slot++) {
+        std::string texture;
+        if (!nif.GetTextureSlot(&nifShape, texture, slot))
+            texture.clear();
+
+        StringUtil::toLowerASCIIFastInPlace(texture);
+        out[std::to_string(slot)] = texture;
+    }
 
     return out;
 }

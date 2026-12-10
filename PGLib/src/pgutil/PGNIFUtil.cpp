@@ -35,6 +35,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -721,12 +722,13 @@ bool PGNIFUtil::setTextureSlots(nifly::NifFile* nif,
         return false;
 
     // Making the texture set the shape's own takes a pass over every block, so it happens once for all changed slots.
+    // Paths are compared resolved, so a slot that already loads the new texture keeps the path it stores.
     std::vector<std::pair<unsigned, std::string>> changedSlots;
     for (unsigned slot = 0; slot < numTextureSlots; slot++) {
         std::string existingTex;
         nif->GetTextureSlot(nifShape, existingTex, slot);
         auto newTex = StringUtil::utf16toASCII(newSlots.at(slot));
-        if (!StringUtil::asciiFastIEquals(existingTex, newTex))
+        if (resolvedTexturePath(existingTex) != resolvedTexturePath(newTex))
             changedSlots.emplace_back(slot, std::move(newTex));
     }
 
@@ -766,6 +768,44 @@ bool PGNIFUtil::setTextureSlotCount(nifly::NifFile& nif,
     return true;
 }
 
+std::string PGNIFUtil::resolvedTexturePath(std::string texturePath)
+{
+    StringUtil::toLowerASCIIFastInPlace(texturePath);
+    if (texturePath.empty())
+        return texturePath;
+
+    // This follows the function the engine runs on a texture path before the texture database looks it up (the same
+    // in the SE and VR executables), which compares without regard to case. The resource ID made from the result
+    // lower cases it and reads forward slashes as backslashes.
+    constexpr std::string_view texturesFolder = "textures";
+    constexpr std::string_view texturesPrefix = "textures\\";
+    const auto isSeparator = [](char character) { return character == '\\' || character == '/'; };
+
+    if (texturePath.front() == 't') {
+        // A path that starts with the folder's first letter is not searched for the folder.
+        if (!texturePath.starts_with(texturesPrefix))
+            texturePath.insert(0, texturesPrefix);
+    } else {
+        // Find the first "textures" folder, with a separator on both sides.
+        auto folderStart = std::string::npos;
+        for (size_t i = 0; i + texturesFolder.size() + 1 < texturePath.size(); i++) {
+            if (isSeparator(texturePath[i]) && std::string_view(texturePath).substr(i + 1).starts_with(texturesFolder)
+                && isSeparator(texturePath[i + texturesFolder.size() + 1])) {
+                folderStart = i + 1;
+                break;
+            }
+        }
+
+        if (folderStart == std::string::npos)
+            texturePath.insert(0, texturesPrefix);
+        else
+            texturePath.erase(0, folderStart);
+    }
+
+    std::ranges::replace(texturePath, '/', '\\');
+    return texturePath;
+}
+
 std::string PGNIFUtil::textureSlot(const nifly::NifFile* nif,
                                    nifly::NiShape* nifShape,
                                    const PGEnums::TextureSlots& slot)
@@ -775,8 +815,7 @@ std::string PGNIFUtil::textureSlot(const nifly::NifFile* nif,
 
     std::string texture;
     nif->GetTextureSlot(nifShape, texture, static_cast<unsigned>(slot));
-    StringUtil::toLowerASCIIFastInPlace(texture);
-    return texture;
+    return resolvedTexturePath(std::move(texture));
 }
 
 PGTypes::TextureSet PGNIFUtil::textureSlots(const nifly::NifFile* nif,
@@ -789,14 +828,14 @@ PGTypes::TextureSet PGNIFUtil::textureSlots(const nifly::NifFile* nif,
     for (uint32_t i = 0; i < numTextureSlots; i++) {
         std::string texture;
         const uint32_t result = nif->GetTextureSlot(nifShape, texture, i);
-        StringUtil::toLowerASCIIFastInPlace(texture);
 
         if (!result || texture.empty()) {
             // No texture in Slot.
             continue;
         }
 
-        outSlots.at(i) = StringUtil::asciitoUTF16(texture);
+        // Patchers match and look up the texture the engine loads, not the path as it is stored.
+        outSlots.at(i) = StringUtil::asciitoUTF16(resolvedTexturePath(std::move(texture)));
     }
 
     return outSlots;
@@ -867,32 +906,7 @@ PGTypes::TextureSet PGNIFUtil::searchPrefixes(nifly::NifFile const& nif,
                                               nifly::NiShape* nifShape,
                                               const bool& shouldFindBaseSlots)
 {
-    PGTypes::TextureSet outPrefixes;
-
-    // Loop through each texture Slot.
-    for (uint32_t i = 0; i < numTextureSlots; i++) {
-        std::string texture;
-        const uint32_t result = nif.GetTextureSlot(nifShape, texture, i);
-
-        if (!result || texture.empty()) {
-            // No texture in Slot.
-            continue;
-        }
-
-        // Get default suffixes.
-        std::wstring texBase;
-        if (shouldFindBaseSlots) {
-            // Get the base texture name without suffix.
-            texBase = PGNIFUtil::texBase(StringUtil::asciitoUTF16(texture), static_cast<PGEnums::TextureSlots>(i));
-        } else {
-            // Get the full texture name.
-            texBase = PGNIFUtil::texBase(StringUtil::asciitoUTF16(texture));
-        }
-
-        outPrefixes.at(i) = texBase;
-    }
-
-    return outPrefixes;
+    return searchPrefixes(textureSlots(&nif, nifShape), shouldFindBaseSlots);
 }
 
 PGTypes::TextureSet PGNIFUtil::searchPrefixes(const PGTypes::TextureSet& oldSlots,
