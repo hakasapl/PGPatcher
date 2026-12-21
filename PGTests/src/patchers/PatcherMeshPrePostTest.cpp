@@ -196,6 +196,26 @@ TEST_F(PatcherMeshPrePostTest,
 }
 
 TEST_F(PatcherMeshPrePostTest,
+       HairFlowMapReachesAShortTextureSetAfterTheSlotCountFix)
+{
+    // A hair mesh whose texture set ends before the slot of the flow map.
+    m_shader->SetShaderType(nifly::BSLSP_HAIRTINT);
+    const auto hair = slots(L"textures\\a\\hair.dds", L"textures\\a\\hair_n.dds");
+    ASSERT_TRUE(PGNIFUtil::setTextureSlots(&m_builder.nif(), m_shape, hair));
+    m_builder.textureSet(m_shape)->textures.resize(6);
+
+    // The patchers in the order of the pipeline, which writes the slots to the mesh after the last one.
+    auto patched = currentSlots();
+    EXPECT_TRUE(PatcherMeshPreFixTextureSlotCount(meshPath, &m_builder.nif()).applyPatch(patched, *m_shape));
+    EXPECT_TRUE(PatcherMeshPostHairFlowMap(meshPath, &m_builder.nif()).applyPatch(patched, *m_shape));
+    EXPECT_TRUE(PGNIFUtil::setTextureSlots(&m_builder.nif(), m_shape, patched));
+
+    // Back lighting is only of use with the flow map in its slot.
+    EXPECT_TRUE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
+    EXPECT_EQ(currentSlots()[7], L"textures\\a\\hair_flow.dds");
+}
+
+TEST_F(PatcherMeshPrePostTest,
        FixSSSRegistersATextureHookWhenTheGlowMapIsTheDiffuse)
 {
     PatcherMeshPostFixSSS patcher(meshPath, &m_builder.nif());
