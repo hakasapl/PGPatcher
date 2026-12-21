@@ -11,7 +11,7 @@
       "type": "boolean"
     },
     "flow_map": {
-      "description": "Path of the flow map, read like a texture slot path (relative to the textures folder or starting with textures\\), ASCII only. PGPatcher puts it into the back light slot (slot 7) and turns Back_Lighting on, in place of the _flow texture it matches otherwise. A path that is not in the load order, or a texture set without slot 7, is ignored with a warning, and the _flow match applies.",
+      "description": "Path of the flow map, read like a texture slot path (relative to the textures folder or starting with textures\\), ASCII only. PGPatcher puts it into the back light slot (slot 7) and turns Back_Lighting on, in place of the _flow texture it matches otherwise. Slot 7 may be empty in the mesh, as it is in most. A path that is not in the load order is ignored with a warning, and the _flow match applies.",
       "type": "string"
     },
     "strand_map": {

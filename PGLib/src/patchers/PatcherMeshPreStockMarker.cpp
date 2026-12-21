@@ -475,7 +475,7 @@ bool PatcherMeshPreStockMarker::restoreStock(nifly::NifFile& nif,
     // the blocks of a name the stock shader did not have and leaves every other block alone. An animated shader other
     // shapes still share keeps its blocks, as patchers leave it alone too, so the difference stays recorded.
     const auto extraDataIt = stock.find(keyExtraData);
-    if (extraDataIt != stock.end() && !PGNIFUtil::isShaderShared(nif, nifShape))
+    if (extraDataIt != stock.end() && shader.extraDataRefs.GetSize() && !PGNIFUtil::isShaderShared(nif, nifShape))
         isChanged |= PGMaterialState::extraDataFromJSON(nif, shader, *extraDataIt);
 
     // Alpha property. An alpha property other shapes share is copied for this shape as well, unless it has a
