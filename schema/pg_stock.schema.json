@@ -147,7 +147,7 @@
       ]
     },
     "extra_data": {
-      "description": "Stock state of the shader extra data blocks a patch may add, keyed by block name. Null records that the stock shader has no block of that name, and a patched shape loses the blocks of that name when it is reverted. Patches only add such a block to a shader that has none, so a name the stock shader has is never recorded. An animated shader that other shapes share keeps its blocks. Null is the only value for now; numbers are reserved. The names are those PGPatcher manages: CSHairNormalFlow, the Community Shaders marker for hair whose normal map holds the flow map.",
+      "description": "Stock state of the shader extra data blocks a patch may add, keyed by block name. Null records that the stock shader has no block of that name, and a patched shape loses the blocks of that name when it is reverted. Patches only add such a block to a shader that has none, so a name the stock shader has is never recorded. Null is the only value for now; numbers are reserved. The names are those PGPatcher manages: CSHairNormalFlow, the Community Shaders marker for hair whose normal map holds the flow map.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
