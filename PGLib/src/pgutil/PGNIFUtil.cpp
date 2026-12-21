@@ -332,9 +332,10 @@ bool PGNIFUtil::configureShaderFlag(nifly::BSShaderProperty* nifShaderBSLSP,
 // copied through unshareBlock(), and an alpha property is deleted through deleteBlockTree().
 namespace {
 
-/// @brief Checks whether more than one reference points at a block.
-bool isSharedBlock(const nifly::NiHeader& header,
-                   uint32_t blockID)
+/// @brief Counts the references that point at a block, stopping once the count reaches limit.
+size_t referenceCount(const nifly::NiHeader& header,
+                      uint32_t blockID,
+                      size_t limit)
 {
     // Child indices, unlike child references, are collected without an allocation per block.
     std::vector<uint32_t> childIDs;
@@ -347,11 +348,18 @@ bool isSharedBlock(const nifly::NiHeader& header,
         childIDs.clear();
         block->GetChildIndices(childIDs);
         refCount += static_cast<size_t>(std::ranges::count(childIDs, blockID));
-        if (refCount > 1)
-            return true;
+        if (refCount >= limit)
+            return refCount;
     }
 
-    return false;
+    return refCount;
+}
+
+/// @brief Checks whether more than one reference points at a block.
+bool isSharedBlock(const nifly::NiHeader& header,
+                   uint32_t blockID)
+{
+    return referenceCount(header, blockID, 2) > 1;
 }
 
 /// @brief Gets the block a reference points to, ready to be changed for the block that holds the reference alone
@@ -560,6 +568,53 @@ bool PGNIFUtil::unshareShader(nifly::NifFile& nif,
         return false;
 
     return unshareBlock(header, *shaderRef) != shader;
+}
+
+bool PGNIFUtil::isShaderShared(const nifly::NifFile& nif,
+                               const nifly::NiShape& nifShape)
+{
+    const auto* const shaderRef = nifShape.ShaderPropertyRef();
+    if (!shaderRef || shaderRef->IsEmpty())
+        return false;
+
+    return isSharedBlock(nif.GetHeader(), shaderRef->index);
+}
+
+void PGNIFUtil::addShaderIntegerExtraData(nifly::NifFile& nif,
+                                          nifly::NiShader& shader,
+                                          const std::string& name,
+                                          uint32_t value)
+{
+    auto extraData = std::make_unique<nifly::NiIntegerExtraData>();
+    extraData->name.get() = name;
+    extraData->integerData = value;
+    // NifFile::AssignExtraData() takes an NiAVObject only, so the block is added and referenced here.
+    shader.extraDataRefs.AddBlockRef(nif.GetHeader().AddBlock(std::move(extraData)));
+}
+
+bool PGNIFUtil::removeShaderExtraData(nifly::NifFile& nif,
+                                      nifly::NiShader& shader,
+                                      const std::string& name)
+{
+    auto& header = nif.GetHeader();
+
+    // Positions in the list, from the back, so each removal leaves the positions still to remove in place.
+    std::vector<uint32_t> positions;
+    for (uint32_t position = shader.extraDataRefs.GetSize(); position > 0; position--) {
+        const auto* const block = header.GetBlock<nifly::NiExtraData>(shader.extraDataRefs.GetBlockRef(position - 1));
+        if (block && block->name == name)
+            positions.push_back(position - 1);
+    }
+
+    for (const auto position : positions) {
+        const auto blockID = shader.extraDataRefs.GetBlockRef(position);
+        shader.extraDataRefs.RemoveBlockRef(position);
+        // Without the reference just removed, any reference left means another block still uses this one.
+        if (referenceCount(header, blockID, 1) == 0)
+            header.DeleteBlock(blockID);
+    }
+
+    return !positions.empty();
 }
 
 bool PGNIFUtil::unlinkShaderControllers(nifly::NifFile& nif,

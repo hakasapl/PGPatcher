@@ -4,6 +4,8 @@
 #include "pgutil/PGTypes.hpp"
 #include "util/StringUtil.hpp"
 
+#include "BasicTypes.hpp"
+#include "ExtraData.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Object3d.hpp"
@@ -397,4 +399,70 @@ bool PGMaterialState::isAlphaPropertyEqual(const nifly::NiAlphaProperty* alphaA,
         return alphaA == nullptr && alphaB == nullptr;
 
     return alphaA->flags == alphaB->flags && alphaA->threshold == alphaB->threshold;
+}
+
+const std::vector<std::string>& PGMaterialState::managedExtraDataNames()
+{
+    static const std::vector<std::string> names = { extraDataCSHairNormalFlow };
+    return names;
+}
+
+nlohmann::json PGMaterialState::extraDataToJSON(const nifly::NifFile& nif,
+                                                const nifly::BSLightingShaderProperty& shader)
+{
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& name : managedExtraDataNames())
+        out[name] = nullptr;
+
+    const auto& header = nif.GetHeader();
+    for (uint32_t position = 0; position < shader.extraDataRefs.GetSize(); position++) {
+        auto* const block = header.GetBlock<nifly::NiExtraData>(shader.extraDataRefs.GetBlockRef(position));
+        if (!block)
+            continue;
+
+        const auto& name = block->name.get();
+        if (!out.contains(name))
+            continue;
+
+        nlohmann::json entry = nlohmann::json::object();
+        entry["type"] = block->GetBlockName();
+        if (auto* const integer = dynamic_cast<nifly::NiIntegerExtraData*>(block))
+            entry["value"] = integer->integerData;
+        else if (auto* const string = dynamic_cast<nifly::NiStringExtraData*>(block))
+            entry["value"] = string->stringData.get();
+        else
+            entry["value"] = nullptr;
+
+        if (out[name].is_null())
+            out[name] = nlohmann::json::array();
+
+        out[name].push_back(std::move(entry));
+    }
+
+    return out;
+}
+
+bool PGMaterialState::extraDataFromJSON(nifly::NifFile& nif,
+                                        nifly::BSLightingShaderProperty& shader,
+                                        const nlohmann::json& state)
+{
+    if (!state.is_object())
+        return false;
+
+    bool isChanged = false;
+    for (const auto& name : managedExtraDataNames()) {
+        const auto it = state.find(name);
+        if (it != state.end() && it->is_null())
+            isChanged |= PGNIFUtil::removeShaderExtraData(nif, shader, name);
+    }
+
+    return isChanged;
+}
+
+bool PGMaterialState::isExtraDataEqual(const nifly::NifFile& nifA,
+                                       const nifly::BSLightingShaderProperty& shaderA,
+                                       const nifly::NifFile& nifB,
+                                       const nifly::BSLightingShaderProperty& shaderB)
+{
+    return extraDataToJSON(nifA, shaderA) == extraDataToJSON(nifB, shaderB);
 }

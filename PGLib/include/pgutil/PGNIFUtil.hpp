@@ -168,6 +168,41 @@ bool configureShaderFlag(nifly::BSShaderProperty* nifShaderBSLSP,
 bool unshareShader(nifly::NifFile& nif,
                    nifly::NiShape& nifShape);
 
+/// @brief Checks whether other blocks reference the shader of a shape as well
+///
+/// After unshareShader() only a shader with a controller is still shared.
+///
+/// @param nif the NIF
+/// @param nifShape the shape
+/// @return true if the shape has a shader that is shared
+bool isShaderShared(const nifly::NifFile& nif,
+                    const nifly::NiShape& nifShape);
+
+/// @brief Add an NiIntegerExtraData to the extra data list of a shader
+///
+/// The block changes the shader for every shape that uses it, so callers check isShaderShared() first.
+///
+/// @param nif the NIF
+/// @param shader the shader
+/// @param[in] name name of the new block
+/// @param[in] value value of the new block
+void addShaderIntegerExtraData(nifly::NifFile& nif,
+                               nifly::NiShader& shader,
+                               const std::string& name,
+                               uint32_t value);
+
+/// @brief Remove every extra data block with this name from the extra data list of a shader
+///
+/// A removed block that nothing else references is deleted from the NIF.
+///
+/// @param nif the NIF
+/// @param shader the shader
+/// @param[in] name name of the blocks to remove
+/// @return true if a block was removed from the list
+bool removeShaderExtraData(nifly::NifFile& nif,
+                           nifly::NiShader& shader,
+                           const std::string& name);
+
 /// @brief Set the flags and the alpha test threshold of the NiAlphaProperty of a shape
 ///
 /// A shape without an NiAlphaProperty only gets one when shouldCreate is set, with the default values for whatever

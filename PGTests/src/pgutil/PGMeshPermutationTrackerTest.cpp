@@ -5,6 +5,7 @@
 #include "PGGlobals.hpp"
 #include "TestUtil.hpp"
 #include "pgutil/PGEnums.hpp"
+#include "pgutil/PGMaterialState.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
 #include "util/FileUtil.hpp"
@@ -121,6 +122,25 @@ protected:
     }
 
     static void waitForFiles() { PGGlobals::fileSaver().waitForCompletion(); }
+
+    /// @brief Stages the mesh with the hair normal flow marker on the shader of its first shape.
+    static nifly::NifFile* stageWithMarker(PGMeshPermutationTracker& tracker)
+    {
+        auto* staged = tracker.stageMesh();
+        auto* shape = staged->GetShapes().at(0);
+        auto* shader = dynamic_cast<nifly::BSLightingShaderProperty*>(staged->GetShader(shape));
+        PGNIFUtil::addShaderIntegerExtraData(*staged, *shader, PGMaterialState::extraDataCSHairNormalFlow, 1);
+        return staged;
+    }
+
+    /// @brief Whether the first shape of a saved output carries the hair normal flow marker.
+    [[nodiscard]] bool outputHasMarker(const std::filesystem::path& relPath) const
+    {
+        const auto mesh = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / relPath));
+        auto* shape = mesh.GetShapes().at(0);
+        const auto* shader = dynamic_cast<nifly::BSLightingShaderProperty*>(mesh.GetShader(shape));
+        return shader && !PGMaterialState::extraDataToJSON(mesh, *shader)["CSHairNormalFlow"].is_null();
+    }
 };
 
 TEST_F(PGMeshPermutationTrackerTest,
@@ -909,4 +929,51 @@ TEST_F(PGMeshPermutationTrackerTest,
     EXPECT_EQ(serialized[0].result.meshPath, meshPath); // the base output, since the base mesh is not ignored
 }
 
+TEST_F(PGMeshPermutationTrackerTest,
+       AMarkerOnlyChangeIsAnOutputOfItsOwn)
+{
+    PGMeshPermutationTracker tracker(meshPath);
+    tracker.load();
+    stageWithMarker(tracker);
+    EXPECT_EQ(tracker.commitMesh(s_useA, false, { }, { 0, 1 }), CommitResult::Added);
+
+    const auto [results, crcs] = tracker.saveMeshes();
+    waitForFiles();
+    ASSERT_EQ(results.size(), 1U);
+    EXPECT_TRUE(outputHasMarker(results[0].meshPath));
+}
+
+TEST_F(PGMeshPermutationTrackerTest,
+       AMarkedUseAfterAnUnmarkedOneGetsADuplicate)
+{
+    PGMeshPermutationTracker tracker(meshPath);
+    tracker.load();
+    tracker.stageMesh();
+    EXPECT_EQ(tracker.commitMesh(s_useA, false, { }, { 0, 1 }), CommitResult::UnchangedFromOriginal);
+    stageWithMarker(tracker);
+    EXPECT_EQ(tracker.commitMesh(s_useB, false, { }, { 0, 1 }), CommitResult::Added);
+
+    const auto [results, crcs] = tracker.saveMeshes();
+    waitForFiles();
+    ASSERT_EQ(results.size(), 1U);
+    EXPECT_EQ(results[0].meshPath, L"meshes\\_pgpatcher_dups\\1\\a\\stone.nif");
+    EXPECT_TRUE(outputHasMarker(results[0].meshPath));
+}
+
+TEST_F(PGMeshPermutationTrackerTest,
+       AnUnmarkedUseIsNotMergedIntoAMarkedOutput)
+{
+    PGMeshPermutationTracker tracker(meshPath);
+    tracker.load();
+    stageWithMarker(tracker);
+    EXPECT_EQ(tracker.commitMesh(s_useA, false, { }, { 0, 1 }), CommitResult::Added);
+    tracker.stageMesh();
+    EXPECT_EQ(tracker.commitMesh(s_useB, false, { }, { 0, 1 }), CommitResult::Added);
+
+    const auto [results, crcs] = tracker.saveMeshes();
+    waitForFiles();
+    ASSERT_EQ(results.size(), 2U);
+    EXPECT_TRUE(outputHasMarker(results[0].meshPath));
+    EXPECT_FALSE(outputHasMarker(results[1].meshPath));
+}
 }
