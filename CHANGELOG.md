@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- [Common] Fixed Add Hair Flow Map not setting the flow map on meshes with fewer than 8 texture slots when no shader patcher is enabled
+
 ## [2.6.0] - 2026-12-10
 
 - [PGLite] Meshes are now only patched when they are read instead of when they are opened

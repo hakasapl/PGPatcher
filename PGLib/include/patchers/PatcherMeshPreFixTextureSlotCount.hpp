@@ -10,8 +10,8 @@
 
 /**
  * @class PatcherMeshPreFixTextureSlotCount
- * @brief Pre patcher that grows texture sets with fewer than slotCount slots, so every slot a shader patcher writes
- * exists
+ * @brief Pre patcher that grows texture sets with fewer than slotCount slots, so every slot a shader patcher or the
+ * hair flow map patcher writes exists
  */
 class PatcherMeshPreFixTextureSlotCount : public PatcherMeshPre {
 private:

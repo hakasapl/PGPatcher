@@ -541,9 +541,11 @@ void Environment::registerPatchers(const PGParams& params,
     if (params.prePatcher.isFixMeshLightingEnabled)
         meshPatchers.prePatchers.emplace_back(PatcherMeshPreFixMeshLighting::factory());
 
-    const bool hasShaderPatcher = params.shaderPatcher.isParallaxEnabled
-        || params.shaderPatcher.isComplexMaterialEnabled || params.shaderPatcher.isTruePBREnabled;
-    if (hasShaderPatcher)
+    // The slot count fix is only needed for patchers that write slots a short texture set does not have.
+    const bool shouldFixSlotCount = params.shaderPatcher.isParallaxEnabled
+        || params.shaderPatcher.isComplexMaterialEnabled || params.shaderPatcher.isTruePBREnabled
+        || params.postPatcher.isHairFlowMapEnabled;
+    if (shouldFixSlotCount)
         meshPatchers.prePatchers.emplace_back(PatcherMeshPreFixTextureSlotCount::factory());
 
     meshPatchers.shaderPatchers.emplace(PatcherMeshShaderDefault::shaderType(), PatcherMeshShaderDefault::factory());

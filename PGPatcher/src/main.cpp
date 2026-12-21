@@ -689,8 +689,8 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
         meshPatchers.prePatchers.emplace_back(PatcherMeshPreFixMeshLighting::factory());
     }
     if (params.shaderPatcher.isParallaxEnabled || params.shaderPatcher.isComplexMaterialEnabled
-        || params.shaderPatcher.isTruePBREnabled) {
-        // Fix slots only needed for shader patchers.
+        || params.shaderPatcher.isTruePBREnabled || params.postPatcher.isHairFlowMapEnabled) {
+        // The slot count fix is only needed for patchers that write slots a short texture set does not have.
         Logger::debug("Adding Texture Slot Count Fix pre-patcher");
         meshPatchers.prePatchers.emplace_back(PatcherMeshPreFixTextureSlotCount::factory());
     }
