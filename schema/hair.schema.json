@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/hakasapl/PGPatcher/main/schema/hair.schema.json",
   "title": "PGPatcher hair sidecar",
-  "description": "A JSON file next to a hair normal map, named like it with a .json extension (textures\\hair\\foo_n.dds and textures\\hair\\foo_n.json). The Add Hair Flow Map post-patcher applies it to every hair tint shape whose normal map slot holds that texture, facegen meshes included, whether or not the shape has back lighting already. Like any other file, the sidecar that wins in the load order is the one used. A key with the wrong type is ignored with a warning; the other keys still apply.",
+  "description": "A JSON file next to a hair normal map, named like it with a .json extension (textures\\hair\\foo_n.dds and textures\\hair\\foo_n.json). The Add Hair Flow Map post-patcher applies it to every hair tint shape whose normal map slot holds that texture, facegen meshes included, whether or not the shape has back lighting already. Like any other file, the sidecar that wins in the load order is the one used. A key with the wrong type is ignored with a warning; the other keys still apply. A shape on an animated shader that other shapes share gets neither key, with a warning.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -11,7 +11,7 @@
       "type": "boolean"
     },
     "flow_map": {
-      "description": "Path of the flow map, read like a texture slot path (relative to the textures folder or starting with textures\\). PGPatcher puts it into the back light slot (slot 7) and turns Back_Lighting on, in place of the _flow texture it matches otherwise. A path that is not in the load order is ignored with a warning, and the _flow match applies.",
+      "description": "Path of the flow map, read like a texture slot path (relative to the textures folder or starting with textures\\), ASCII only. PGPatcher puts it into the back light slot (slot 7) and turns Back_Lighting on, in place of the _flow texture it matches otherwise. A path that is not in the load order, or a texture set without slot 7, is ignored with a warning, and the _flow match applies.",
       "type": "string"
     },
     "strand_map": {

@@ -464,5 +464,9 @@ bool PGMaterialState::isExtraDataEqual(const nifly::NifFile& nifA,
                                        const nifly::NifFile& nifB,
                                        const nifly::BSLightingShaderProperty& shaderB)
 {
+    // Most shaders have no extra data at all, which needs no JSON to compare.
+    if (!shaderA.extraDataRefs.GetSize() && !shaderB.extraDataRefs.GetSize())
+        return true;
+
     return extraDataToJSON(nifA, shaderA) == extraDataToJSON(nifB, shaderB);
 }

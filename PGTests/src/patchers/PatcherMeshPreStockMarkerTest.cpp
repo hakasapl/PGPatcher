@@ -17,6 +17,7 @@
 #include <spdlog/common.h>
 
 #include <string>
+#include <tuple>
 
 namespace {
 
@@ -523,9 +524,7 @@ TEST_F(PatcherMeshPreStockMarkerTest,
     // The author's block, of another type than the one PGPatcher adds.
     m_builder.addStringExtraData(m_shader, PGMaterialState::extraDataCSHairNormalFlow, "author");
     const auto stock = Marker::captureStock(nif(), *m_shape);
-    ASSERT_TRUE(stock["extra_data"]["CSHairNormalFlow"].is_array());
-    EXPECT_EQ(stock["extra_data"]["CSHairNormalFlow"],
-              nlohmann::json::array({ { { "type", "NiStringExtraData" }, { "value", "author" } } }));
+    EXPECT_EQ(stock["extra_data"], nlohmann::json::object());
     EXPECT_TRUE(Marker::isEmptyStock(Marker::diffStock(nif(), *m_shape, stock)));
 
     // Patches never change a block the stock shader has, so even a missing one is not recorded or brought back.
@@ -533,5 +532,28 @@ TEST_F(PatcherMeshPreStockMarkerTest,
     EXPECT_TRUE(Marker::isEmptyStock(Marker::diffStock(nif(), *m_shape, stock)));
     EXPECT_FALSE(PGMaterialState::extraDataFromJSON(nif(), *m_shader, stock["extra_data"]));
     EXPECT_FALSE(PGNIFUtil::removeShaderExtraData(nif(), *m_shader, PGMaterialState::extraDataCSHairNormalFlow));
+}
+
+TEST_F(PatcherMeshPreStockMarkerTest,
+       AnAnimatedSharedShaderKeepsItsHairMarker)
+{
+    const auto stock = Marker::captureStock(nif(), *m_shape);
+    // A second shape on the same shader, which a controller keeps shared, so a removal would reach both shapes.
+    std::ignore = m_builder.addShaderFloatController(m_shape, 0);
+    auto* sharer = m_builder.addShape("Sharer", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
+    sharer->ShaderPropertyRef()->index = m_shape->ShaderPropertyRef()->index;
+    PGNIFUtil::addShaderIntegerExtraData(nif(), *m_shader, PGMaterialState::extraDataCSHairNormalFlow, 1);
+    Marker::writeMarker(nif(), *m_shape, Marker::diffStock(nif(), *m_shape, stock));
+
+    Marker patcher(meshPath, &nif());
+    auto current = PGNIFUtil::textureSlots(&nif(), m_shape);
+    std::ignore = patcher.applyPatch(current, *m_shape);
+    EXPECT_FALSE(PGMaterialState::extraDataToJSON(nif(), *m_shader)["CSHairNormalFlow"].is_null());
+
+    // The difference stays recorded.
+    Marker::finalizeMarker(nif(), *m_shape);
+    ASSERT_NE(Marker::findMarker(nif(), *m_shape), nullptr);
+    EXPECT_EQ(nlohmann::json::parse(Marker::findMarker(nif(), *m_shape)->stringData.get())["extra_data"],
+              nlohmann::json({ { "CSHairNormalFlow", nullptr } }));
 }
 }

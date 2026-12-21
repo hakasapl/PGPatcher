@@ -82,8 +82,9 @@ protected:
 
     void writeSidecar(const std::string& text) const { TestUtil::writeFile(dataDir() / sidecarPath, text); }
 
-    /// @brief Maps the data folder, with the "_flow" match as the texture mapping would list it.
-    void mapData(const std::vector<std::wstring>& archives = { })
+    /// @brief Maps the data folder, with the "_flow" match as the texture mapping would list it unless told otherwise.
+    void mapData(const std::vector<std::wstring>& archives = { },
+                 bool shouldMapFlowMatch = true)
     {
         // Each mapping stands for a run of its own, which logs its warnings again.
         Logger::resetToRunStart();
@@ -93,9 +94,11 @@ protected:
             m_pgd->setArchiveLoadOrder(archives);
 
         m_pgd->populateFileMap(!archives.empty(), false);
-        m_pgd->textureMap(TextureSlots::Backlight)[L"textures\\h\\hair"].insert(
-            { .path = hairFlow, .type = TextureType::HairFlowMap });
-        m_pgd->setTextureType(hairFlow, TextureType::HairFlowMap);
+        if (shouldMapFlowMatch)
+            m_pgd->textureMap(TextureSlots::Backlight)[L"textures\\h\\hair"].insert(
+                { .path = hairFlow, .type = TextureType::HairFlowMap });
+        if (shouldMapFlowMatch)
+            m_pgd->setTextureType(hairFlow, TextureType::HairFlowMap);
         PGGlobals::setPGD(m_pgd.get());
     }
 
@@ -270,7 +273,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
-       AShortTextureSetIsLeftToTheFlowMatch)
+       ATextureSetWithoutSlot7IsLeftToTheFlowMatch)
 {
     writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
     mapData();
@@ -281,6 +284,32 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     EXPECT_TRUE(apply(slots));
     EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(warned("too few for the flow map"));
+
+    // Eight slots end with slot 7.
+    PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
+    m_builder.textureSet(m_shape)->textures.resize(8);
+    slots = hairSlots();
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], customFlow);
+}
+
+TEST_F(PatcherMeshPostHairSidecarTest,
+       ASidecarNeedsNoFlowMatch)
+{
+    writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
+    mapData({ }, false);
+    auto slots = hairSlots();
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], customFlow);
+
+    // Without the flow map and without a match nothing changes.
+    PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
+    writeSidecar(R"({ "flow_map": "textures\\h\\missing.dds" })");
+    mapData({ }, false);
+    slots = hairSlots();
+    EXPECT_FALSE(apply(slots));
+    EXPECT_TRUE(slots[7].empty());
+    EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
@@ -296,6 +325,15 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     auto slots = hairSlots();
     EXPECT_FALSE(apply(slots));
     EXPECT_TRUE(marker().is_null());
+    EXPECT_TRUE(warned("shares an animated shader"));
+
+    // A flow map is not written either, so the "_flow" match applies as it did before sidecars.
+    writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
+    mapData();
+    TestLog::clear();
+    slots = hairSlots();
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(warned("shares an animated shader"));
 }
 

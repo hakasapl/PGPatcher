@@ -332,10 +332,9 @@ bool PGNIFUtil::configureShaderFlag(nifly::BSShaderProperty* nifShaderBSLSP,
 // copied through unshareBlock(), and an alpha property is deleted through deleteBlockTree().
 namespace {
 
-/// @brief Counts the references that point at a block, stopping once the count reaches limit.
-size_t referenceCount(const nifly::NiHeader& header,
-                      uint32_t blockID,
-                      size_t limit)
+/// @brief Checks whether more than one reference points at a block.
+bool isSharedBlock(const nifly::NiHeader& header,
+                   uint32_t blockID)
 {
     // Child indices, unlike child references, are collected without an allocation per block.
     std::vector<uint32_t> childIDs;
@@ -348,18 +347,11 @@ size_t referenceCount(const nifly::NiHeader& header,
         childIDs.clear();
         block->GetChildIndices(childIDs);
         refCount += static_cast<size_t>(std::ranges::count(childIDs, blockID));
-        if (refCount >= limit)
-            return refCount;
+        if (refCount > 1)
+            return true;
     }
 
-    return refCount;
-}
-
-/// @brief Checks whether more than one reference points at a block.
-bool isSharedBlock(const nifly::NiHeader& header,
-                   uint32_t blockID)
-{
-    return referenceCount(header, blockID, 2) > 1;
+    return false;
 }
 
 /// @brief Gets the block a reference points to, ready to be changed for the block that holds the reference alone
@@ -609,8 +601,9 @@ bool PGNIFUtil::removeShaderExtraData(nifly::NifFile& nif,
     for (const auto position : positions) {
         const auto blockID = shader.extraDataRefs.GetBlockRef(position);
         shader.extraDataRefs.RemoveBlockRef(position);
-        // Without the reference just removed, any reference left means another block still uses this one.
-        if (referenceCount(header, blockID, 1) == 0)
+        // Without the reference just removed, any reference left means another block still uses this one. Deleting a
+        // block renumbers the references of the known blocks only, so it stays in a mesh with blocks nifly cannot read.
+        if (!nif.HasUnknown() && !header.IsBlockReferenced(blockID))
             header.DeleteBlock(blockID);
     }
 

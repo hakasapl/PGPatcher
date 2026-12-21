@@ -210,7 +210,13 @@ nlohmann::json PatcherMeshPreStockMarker::captureStock(nifly::NifFile& nif,
 
     stock[keyShader] = PGMaterialState::shaderToJSON(*shader);
     stock[keyAlphaProperty] = PGMaterialState::alphaPropertyToJSON(nif, nifShape);
-    stock[keyExtraData] = PGMaterialState::extraDataToJSON(nif, *shader);
+    // Only the names the stock shader has no block of: a patch never changes a block the stock shader has, so there is
+    // nothing to revert for it.
+    auto extraData = PGMaterialState::extraDataToJSON(nif, *shader);
+    for (auto it = extraData.begin(); it != extraData.end();)
+        it = it->is_null() ? std::next(it) : extraData.erase(it);
+
+    stock[keyExtraData] = std::move(extraData);
 
     return stock;
 }
@@ -247,8 +253,8 @@ nlohmann::json PatcherMeshPreStockMarker::diffStock(nifly::NifFile& nif,
             differences[keyShader] = fields;
     }
 
-    // Null stands for a name the stock shader has no block of. Only those are recorded: a patch never changes a block
-    // the stock shader has, so there is nothing to revert for it.
+    // A name the stock shader has no block of that has blocks now. A stock from a mod's block may hold other values,
+    // which have nothing to revert.
     const auto extraDataIt = stock.find(keyExtraData);
     if (extraDataIt != stock.end() && extraDataIt->is_object()) {
         auto entries = differingEntries(*extraDataIt, PGMaterialState::extraDataToJSON(nif, *shader));
@@ -256,7 +262,7 @@ nlohmann::json PatcherMeshPreStockMarker::diffStock(nifly::NifFile& nif,
             it = it->is_null() ? std::next(it) : entries.erase(it);
 
         if (!entries.empty())
-            differences[keyExtraData] = entries;
+            differences[keyExtraData] = std::move(entries);
     }
 
     // Null stands for a shape without an alpha property.
@@ -466,9 +472,10 @@ bool PatcherMeshPreStockMarker::restoreStock(nifly::NifFile& nif,
         isChanged |= PGMaterialState::shaderFromJSON(shader, *shaderIt);
 
     // Extra data a patcher added. Patchers only add a managed block to a shader that has none, so restoring removes
-    // the blocks of a name the stock shader did not have and leaves every other block alone.
+    // the blocks of a name the stock shader did not have and leaves every other block alone. An animated shader other
+    // shapes still share keeps its blocks, as patchers leave it alone too, so the difference stays recorded.
     const auto extraDataIt = stock.find(keyExtraData);
-    if (extraDataIt != stock.end())
+    if (extraDataIt != stock.end() && !PGNIFUtil::isShaderShared(nif, nifShape))
         isChanged |= PGMaterialState::extraDataFromJSON(nif, shader, *extraDataIt);
 
     // Alpha property. An alpha property other shapes share is copied for this shape as well, unless it has a

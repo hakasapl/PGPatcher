@@ -193,7 +193,7 @@ void addShaderIntegerExtraData(nifly::NifFile& nif,
 
 /// @brief Remove every extra data block with this name from the extra data list of a shader
 ///
-/// A removed block that nothing else references is deleted from the NIF.
+/// A removed block that nothing else references is deleted from the NIF, unless the NIF has blocks nifly cannot read.
 ///
 /// @param nif the NIF
 /// @param shader the shader
