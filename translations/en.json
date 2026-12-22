@@ -107,7 +107,7 @@
       },
       "hairFlowMap": {
         "label": "Add Hair Flow Map (CS Only)",
-        "tooltip": "Adds flow maps to texture sets for those that match the normal texture"
+        "tooltip": "Adds flow maps to texture sets for those that match the normal texture, and applies the hair sidecar (a .json file named like the normal texture) next to the normal texture"
       }
     },
     "globalPatchers": {

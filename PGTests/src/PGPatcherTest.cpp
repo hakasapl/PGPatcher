@@ -14,6 +14,7 @@
 #include "PluginReader.hpp"
 #include "TestUtil.hpp"
 #include "common/BethesdaGame.hpp"
+#include "patchers/PatcherMeshPostHairFlowMap.hpp"
 #include "patchers/PatcherMeshPostRestoreDefaultShaders.hpp"
 #include "patchers/PatcherMeshPreFixMeshLighting.hpp"
 #include "patchers/PatcherMeshPreFixTextureSlotCount.hpp"
@@ -24,6 +25,7 @@
 #include "patchers/PatcherMeshShaderVanillaParallax.hpp"
 #include "patchers/base/PatcherUtil.hpp"
 #include "pgutil/PGEnums.hpp"
+#include "pgutil/PGMaterialState.hpp"
 #include "pgutil/PGMeshPermutationTracker.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
@@ -355,6 +357,35 @@ TEST_F(PGPatcherTest,
     ASSERT_FALSE(progress.empty());
     EXPECT_EQ(progress.back().first, progress.back().second);
     EXPECT_EQ(progress.back().second, 9U);
+}
+
+TEST_F(PGPatcherTest,
+       AHairSidecarMarksFacegenHair)
+{
+    // The facegen mesh is hair whose normal map has a sidecar.
+    NIFBuilder hair;
+    auto* shape = hair.addShape("Hair", slots(L"textures\\pgtest\\stone.dds", L"textures\\pgtest\\stone_n.dds"));
+    hair.lightingShader(shape)->SetShaderType(nifly::BSLSP_HAIRTINT);
+    hair.save(dataDir() / facegenPath);
+    TestUtil::writeFile(dataDir() / L"textures\\pgtest\\stone_n.json", R"({ "normal_flow": true })");
+    m_pgd->populateFileMap(false, false);
+    m_pgd->mapFiles({ }, { }, { { L"textures\\pgtest\\stone_m.dds", TextureType::ComplexMaterial } }, { }, false);
+    m_pgd->waitForMeshMapping();
+
+    PatcherUtil::PatcherMeshSet meshPatchers;
+    meshPatchers.shaderPatchers.emplace(PatcherMeshShaderDefault::shaderType(), PatcherMeshShaderDefault::factory());
+    meshPatchers.postPatchers.emplace_back(PatcherMeshPostHairFlowMap::factory());
+    PGPatcher::loadPatchers(meshPatchers, { });
+    PGPatcher::patchMeshes(false, true);
+    PGGlobals::fileSaver().waitForCompletion();
+
+    ASSERT_TRUE(std::filesystem::exists(outDir() / facegenPath));
+    const auto facegen = loadOutput(facegenPath);
+    const auto* const shader
+        = dynamic_cast<nifly::BSLightingShaderProperty*>(facegen.GetShader(facegen.GetShapes().at(0)));
+    ASSERT_NE(shader, nullptr);
+    EXPECT_EQ(PGMaterialState::extraDataToJSON(facegen, *shader)[PGMaterialState::extraDataCSHairNormalFlow],
+              nlohmann::json::array({ { { "type", "NiIntegerExtraData" }, { "value", 1 } } }));
 }
 
 TEST_F(PGPatcherTest,

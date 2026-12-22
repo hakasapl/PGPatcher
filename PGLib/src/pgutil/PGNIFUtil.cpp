@@ -562,6 +562,54 @@ bool PGNIFUtil::unshareShader(nifly::NifFile& nif,
     return unshareBlock(header, *shaderRef) != shader;
 }
 
+bool PGNIFUtil::isShaderShared(const nifly::NifFile& nif,
+                               const nifly::NiShape& nifShape)
+{
+    const auto* const shaderRef = nifShape.ShaderPropertyRef();
+    if (!shaderRef || shaderRef->IsEmpty())
+        return false;
+
+    return isSharedBlock(nif.GetHeader(), shaderRef->index);
+}
+
+void PGNIFUtil::addShaderIntegerExtraData(nifly::NifFile& nif,
+                                          nifly::NiShader& shader,
+                                          const std::string& name,
+                                          uint32_t value)
+{
+    auto extraData = std::make_unique<nifly::NiIntegerExtraData>();
+    extraData->name.get() = name;
+    extraData->integerData = value;
+    // NifFile::AssignExtraData() takes an NiAVObject only, so the block is added and referenced here.
+    shader.extraDataRefs.AddBlockRef(nif.GetHeader().AddBlock(std::move(extraData)));
+}
+
+bool PGNIFUtil::removeShaderExtraData(nifly::NifFile& nif,
+                                      nifly::NiShader& shader,
+                                      const std::string& name)
+{
+    auto& header = nif.GetHeader();
+
+    // Positions in the list, from the back, so each removal leaves the positions still to remove in place.
+    std::vector<uint32_t> positions;
+    for (uint32_t position = shader.extraDataRefs.GetSize(); position > 0; position--) {
+        const auto* const block = header.GetBlock<nifly::NiExtraData>(shader.extraDataRefs.GetBlockRef(position - 1));
+        if (block && block->name == name)
+            positions.push_back(position - 1);
+    }
+
+    for (const auto position : positions) {
+        const auto blockID = shader.extraDataRefs.GetBlockRef(position);
+        shader.extraDataRefs.RemoveBlockRef(position);
+        // Without the reference just removed, any reference left means another block still uses this one. Deleting a
+        // block renumbers the references of the known blocks only, so it stays in a mesh with blocks nifly cannot read.
+        if (!nif.HasUnknown() && !header.IsBlockReferenced(blockID))
+            header.DeleteBlock(blockID);
+    }
+
+    return !positions.empty();
+}
+
 bool PGNIFUtil::unlinkShaderControllers(nifly::NifFile& nif,
                                         nifly::NiShape& nifShape,
                                         const std::function<bool(const nifly::NiTimeController&)>& shouldUnlink)
