@@ -139,7 +139,7 @@ protected:
         const auto mesh = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / relPath));
         auto* shape = mesh.GetShapes().at(0);
         const auto* shader = dynamic_cast<nifly::BSLightingShaderProperty*>(mesh.GetShader(shape));
-        return shader && !PGMaterialState::extraDataToJSON(mesh, *shader)["CSHairNormalFlow"].is_null();
+        return shader != nullptr && !PGMaterialState::extraDataToJSON(mesh, *shader)["CSHairNormalFlow"].is_null();
     }
 };
 

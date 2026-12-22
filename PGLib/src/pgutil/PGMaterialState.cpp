@@ -426,7 +426,7 @@ nlohmann::json PGMaterialState::extraDataToJSON(const nifly::NifFile& nif,
 
         nlohmann::json entry = nlohmann::json::object();
         entry["type"] = block->GetBlockName();
-        if (auto* const integer = dynamic_cast<nifly::NiIntegerExtraData*>(block))
+        if (const auto* const integer = dynamic_cast<const nifly::NiIntegerExtraData*>(block))
             entry["value"] = integer->integerData;
         else if (auto* const string = dynamic_cast<nifly::NiStringExtraData*>(block))
             entry["value"] = string->stringData.get();

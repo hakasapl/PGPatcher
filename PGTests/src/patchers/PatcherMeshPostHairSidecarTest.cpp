@@ -118,7 +118,7 @@ protected:
     static bool warned(const std::string& needle) { return TestLog::contains(spdlog::level::warn, needle); }
 };
 
-const nlohmann::json integerMarker = nlohmann::json::array({ { { "type", "NiIntegerExtraData" }, { "value", 1 } } });
+const nlohmann::json s_integerMarker = nlohmann::json::array({ { { "type", "NiIntegerExtraData" }, { "value", 1 } } });
 
 /// @brief Keeps the files reported as unreadable.
 class ReadFailureObserver final : public PGRunObserver {
@@ -150,7 +150,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 
     auto slots = hairSlots();
     EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(marker(), s_integerMarker);
     EXPECT_TRUE(slots[7].empty());
     EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 
@@ -164,7 +164,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     auto* savedShape = saved.GetShapes().at(0);
     const auto* savedShader = dynamic_cast<nifly::BSLightingShaderProperty*>(saved.GetShader(savedShape));
     ASSERT_NE(savedShader, nullptr);
-    EXPECT_EQ(PGMaterialState::extraDataToJSON(saved, *savedShader)["CSHairNormalFlow"], integerMarker);
+    EXPECT_EQ(PGMaterialState::extraDataToJSON(saved, *savedShader)["CSHairNormalFlow"], s_integerMarker);
     EXPECT_EQ(savedShape->extraDataRefs.GetSize(), 0U);
 }
 
@@ -177,7 +177,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 
     auto slots = hairSlots();
     EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(marker(), s_integerMarker);
     // normal_flow wins over flow_map.
     EXPECT_TRUE(slots[7].empty());
 }
@@ -193,7 +193,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     auto slots = hairSlots();
     slots[7] = hairFlow;
     EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(marker(), s_integerMarker);
     EXPECT_TRUE(slots[7].empty());
     EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 }
@@ -212,7 +212,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     auto slots = hairSlots();
     slots[7] = hairBacklight;
     EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(marker(), s_integerMarker);
     EXPECT_EQ(slots[7], hairBacklight);
     EXPECT_TRUE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 }
@@ -345,7 +345,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 
     auto slots = hairSlots();
     EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(marker(), s_integerMarker);
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
