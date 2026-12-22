@@ -42,9 +42,11 @@ public:
      * @brief Apply the hair sidecar of the normal map, or put the flow map matching the normal map into the backlight
      * slot and set the back lighting flag
      *
-     * Applies to hair tint shapes whose normal map exists. The sidecar applies whether or not the shape has back
-     * lighting; the "_flow" match applies to shapes without back lighting whose normal map has a flow map in the load
-     * order, when no sidecar asks for something else.
+     * Applies to hair tint shapes whose normal map exists and whose shader Community Shaders does not read as marked
+     * with CSHairNormalFlow. The sidecar applies whether or not the shape has back lighting; adding the marker also
+     * clears a flow map from the backlight slot. The "_flow" match applies to shapes without back lighting whose
+     * normal map has a flow map in the load order, when no sidecar asks for something else or the sidecar cannot be
+     * applied.
      *
      * @param[in,out] slots Texture slots of the shape
      * @param nifShape Shape to patch
@@ -61,7 +63,7 @@ private:
      * @param nifShape Shape to patch
      * @param shader Lighting shader of the shape
      * @return true The marker was added
-     * @return false The shader has a block of that name already, or it is shared and was left alone
+     * @return false The shader has a block of that name that is no marker, or it is shared and was left alone
      */
     bool applyNormalFlow(nifly::NiShape& nifShape,
                          nifly::BSLightingShaderProperty& shader);
@@ -74,7 +76,7 @@ private:
      * @param shader Lighting shader of the shape
      * @param flowMap Flow map path, resolved and in the load order
      * @return true The flow map was set
-     * @return false The shader is shared or the texture set is too short, so the "_flow" match applies instead
+     * @return false The shader is shared, so the "_flow" match applies instead
      */
     bool applyFlowMap(PGTypes::TextureSet& slots,
                       nifly::NiShape& nifShape,

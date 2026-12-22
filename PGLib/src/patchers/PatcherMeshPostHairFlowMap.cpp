@@ -1,6 +1,7 @@
 #include "patchers/PatcherMeshPostHairFlowMap.hpp"
 
 #include "PGGlobals.hpp"
+#include "PGRunObserver.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "patchers/base/PatcherMeshPost.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -46,7 +47,8 @@ struct HairSidecar {
 /// @brief Reads the sidecar of a normal map: the same path with a .json extension
 ///
 /// A sidecar that cannot be read or is not a JSON object is ignored with a warning. A key with the wrong type is
-/// ignored with a warning and the other keys still apply. A read that may succeed later is passed on to the caller.
+/// ignored with a warning and the other keys still apply. A read that may succeed later is reported like an
+/// unreadable texture, so the PGLite runtime patches the mesh again at a later open.
 ///
 /// @param normalMap normal map path as the slot holds it
 /// @return the sidecar, or nothing when the normal map has no usable one
@@ -61,8 +63,9 @@ std::optional<HairSidecar> readSidecar(const std::wstring& normalMap)
     try {
         bytes = pgd->file(sidecarPath);
     } catch (const BethesdaDirectory::ReadFailure&) {
-        // The read may succeed later, which the caller handles as for every other file of the mesh.
-        throw;
+        Logger::warn(L"Ignoring hair sidecar {} for now: it could not be read", sidecarPath.wstring());
+        PGRunObserver::current().recordTextureReadFailure(sidecarPath);
+        return std::nullopt;
     } catch (const std::exception& e) {
         Logger::warn(L"Ignoring hair sidecar {}: it could not be read: {}",
                      sidecarPath.wstring(),
@@ -122,6 +125,14 @@ std::optional<HairSidecar> readSidecar(const std::wstring& normalMap)
     return sidecar;
 }
 
+/// @brief Whether Community Shaders reads the shader as marked: it takes the first block of the marker's name, and
+/// only a nonzero NiIntegerExtraData counts
+bool isNormalFlowMarked(const nlohmann::json& blocks)
+{
+    return blocks.is_array() && !blocks.empty() && blocks.at(0).at("type") == "NiIntegerExtraData"
+        && blocks.at(0).at("value") != 0;
+}
+
 } // namespace
 
 auto PatcherMeshPostHairFlowMap::factory() -> PatcherMeshPost::PatcherMeshPostFactory
@@ -162,10 +173,24 @@ bool PatcherMeshPostHairFlowMap::applyPatch(PGTypes::TextureSet& slots,
         return false;
     }
 
-    // A sidecar applies whether or not the shape has back lighting already.
+    // The normal map of marked hair holds the flow, and Community Shaders reads slot 7 of marked hair as back light
+    // colour, so marked hair gets no flow map.
+    if (isNormalFlowMarked(
+            PGMaterialState::extraDataToJSON(*nif(), *nifShaderBSLSP).at(PGMaterialState::extraDataCSHairNormalFlow)))
+        return false;
+
+    // A sidecar applies whether or not the shape has back lighting already. What it cannot apply falls back to the
+    // "_flow" match.
     if (const auto sidecar = readSidecar(normalMap)) {
-        if (sidecar->isNormalFlow)
-            return applyNormalFlow(nifShape, *nifShaderBSLSP);
+        if (sidecar->isNormalFlow && applyNormalFlow(nifShape, *nifShaderBSLSP)) {
+            auto& backlight = slots[static_cast<int>(PGEnums::TextureSlots::Backlight)];
+            if (!backlight.empty() && pgd->textureType(backlight) == PGEnums::TextureType::HairFlowMap) {
+                backlight.clear();
+                PGNIFUtil::clearShaderFlag(nifShaderBSLSP, nifly::SLSF2_BACK_LIGHTING);
+            }
+
+            return true;
+        }
 
         if (!sidecar->flowMap.empty() && applyFlowMap(slots, nifShape, *nifShaderBSLSP, sidecar->flowMap))
             return true;
@@ -202,18 +227,13 @@ bool PatcherMeshPostHairFlowMap::applyNormalFlow(nifly::NiShape& nifShape,
 {
     const auto shapeName = StringUtil::utf8toUTF16(nifShape.name.get());
     const auto state = PGMaterialState::extraDataToJSON(*nif(), shader);
-    const auto& existing = state.at(PGMaterialState::extraDataCSHairNormalFlow);
-    if (!existing.is_null()) {
-        // A block of that name belongs to the mesh author and is left as it is.
-        const bool isMarked = existing.size() == 1 && existing.at(0).at("type") == "NiIntegerExtraData"
-            && existing.at(0).at("value") == 1;
-        if (!isMarked) {
-            Logger::warn(L"Shape \"{}\" of {} has a {} block other than one NiIntegerExtraData of 1, left as it is",
-                         shapeName,
-                         nifPath().wstring(),
-                         StringUtil::utf8toUTF16(PGMaterialState::extraDataCSHairNormalFlow));
-        }
-
+    if (!state.at(PGMaterialState::extraDataCSHairNormalFlow).is_null()) {
+        // A block of that name belongs to the mesh author and is left as it is. A marked shader never gets here.
+        Logger::warn(
+            L"Shape \"{}\" of {} has a {} block that Community Shaders does not read as a marker, left as it is",
+            shapeName,
+            nifPath().wstring(),
+            StringUtil::utf8toUTF16(PGMaterialState::extraDataCSHairNormalFlow));
         return false;
     }
 
@@ -242,18 +262,7 @@ bool PatcherMeshPostHairFlowMap::applyFlowMap(PGTypes::TextureSet& slots,
         return false;
     }
 
-    // The engine ignores a slot past the end of the texture set, so a short set cannot take the flow map.
-    const auto* const textureSet = nif()->GetHeader().GetBlock(shader.TextureSetRef());
-    const auto slot = static_cast<size_t>(PGEnums::TextureSlots::Backlight);
-    if (textureSet && textureSet->textures.size() <= slot) {
-        Logger::warn(L"Shape \"{}\" of {} has {} texture slots, too few for the flow map of its hair sidecar",
-                     shapeName,
-                     nifPath().wstring(),
-                     textureSet->textures.size());
-        return false;
-    }
-
-    slots[slot] = flowMap;
+    slots[static_cast<int>(PGEnums::TextureSlots::Backlight)] = flowMap;
     PGNIFUtil::setShaderFlag(&shader, nifly::SLSF2_BACK_LIGHTING);
     return true;
 }

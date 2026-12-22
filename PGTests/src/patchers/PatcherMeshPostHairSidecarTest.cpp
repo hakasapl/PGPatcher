@@ -4,6 +4,7 @@
 #include "NIFBuilder.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
+#include "PGRunObserver.hpp"
 #include "TestUtil.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -118,6 +119,28 @@ protected:
 
 const nlohmann::json integerMarker = nlohmann::json::array({ { { "type", "NiIntegerExtraData" }, { "value", 1 } } });
 
+/// @brief Keeps the files reported as unreadable.
+class ReadFailureObserver final : public PGRunObserver {
+public:
+    // The test reads the records directly.
+    // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
+    std::vector<std::filesystem::path> readFailures;
+    // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
+
+    void recordTextureReadFailure(const std::filesystem::path& path) override { readFailures.push_back(path); }
+};
+
+/// @brief Installs an observer for its lifetime, so a failing test does not leave it installed for the next.
+class ScopedObserver {
+public:
+    explicit ScopedObserver(PGRunObserver& observer) { PGRunObserver::install(&observer); }
+    ~ScopedObserver() { PGRunObserver::install(nullptr); }
+    ScopedObserver(const ScopedObserver&) = delete;
+    ScopedObserver& operator=(const ScopedObserver&) = delete;
+    ScopedObserver(ScopedObserver&&) = delete;
+    ScopedObserver& operator=(ScopedObserver&&) = delete;
+};
+
 TEST_F(PatcherMeshPostHairSidecarTest,
        NormalFlowAddsTheMarkerOnceAndSkipsTheFlowMap)
 {
@@ -159,18 +182,87 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
-       ABlockTheMeshCameWithIsLeftAlone)
+       NormalFlowClearsAFlowMapLeftInSlot7)
+{
+    writeSidecar(R"({ "normal_flow": true })");
+    mapData();
+    PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
+
+    // Community Shaders reads slot 7 of marked hair as back light colour.
+    auto slots = hairSlots();
+    slots[7] = hairFlow;
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_TRUE(slots[7].empty());
+    EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
+}
+
+TEST_F(PatcherMeshPostHairSidecarTest,
+       NormalFlowKeepsABackLightMapInSlot7)
+{
+    writeSidecar(R"({ "normal_flow": true })");
+    mapData();
+    PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
+
+    // A texture that is not typed as a flow map is the author's back light.
+    auto slots = hairSlots();
+    slots[7] = customFlow;
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(marker(), integerMarker);
+    EXPECT_EQ(slots[7], customFlow);
+    EXPECT_TRUE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
+}
+
+TEST_F(PatcherMeshPostHairSidecarTest,
+       AMarkedMeshGetsNoFlowMap)
+{
+    // Marked by the mesh author, with a value other than 1, which Community Shaders also reads as marked.
+    PGNIFUtil::addShaderIntegerExtraData(m_builder.nif(), *m_shader, PGMaterialState::extraDataCSHairNormalFlow, 2);
+    writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
+    mapData();
+
+    auto slots = hairSlots();
+    EXPECT_FALSE(apply(slots));
+    EXPECT_TRUE(slots[7].empty());
+    EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
+
+    // Without a sidecar the "_flow" match is skipped too.
+    std::filesystem::remove(dataDir() / sidecarPath);
+    mapData();
+    slots = hairSlots();
+    EXPECT_FALSE(apply(slots));
+    EXPECT_TRUE(slots[7].empty());
+}
+
+TEST_F(PatcherMeshPostHairSidecarTest,
+       ABlockTheMeshCameWithIsLeftAloneAndTheFlowMatchApplies)
 {
     writeSidecar(R"({ "normal_flow": true })");
     m_builder.addStringExtraData(m_shader, PGMaterialState::extraDataCSHairNormalFlow, "author");
     mapData();
 
+    // Community Shaders ignores a string block, so the hair keeps the flow map it had before sidecars.
     auto slots = hairSlots();
-    EXPECT_FALSE(apply(slots));
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], hairFlow);
     ASSERT_TRUE(marker().is_array());
     EXPECT_EQ(marker().size(), 1U);
     EXPECT_EQ(marker().at(0).at("type"), "NiStringExtraData");
-    EXPECT_TRUE(warned("other than one NiIntegerExtraData of 1"));
+    EXPECT_TRUE(warned("does not read as a marker"));
+}
+
+TEST_F(PatcherMeshPostHairSidecarTest,
+       AMarkerOfZeroIsNoMarker)
+{
+    writeSidecar(R"({ "normal_flow": true })");
+    PGNIFUtil::addShaderIntegerExtraData(m_builder.nif(), *m_shader, PGMaterialState::extraDataCSHairNormalFlow, 0);
+    mapData();
+
+    auto slots = hairSlots();
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], hairFlow);
+    EXPECT_EQ(marker().size(), 1U);
+    EXPECT_EQ(marker().at(0).at("value"), 0);
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
@@ -253,44 +345,32 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
-       AReadThatMaySucceedLaterIsPassedOnAndOtherFailuresAreWarnings)
+       AReadThatMaySucceedLaterIsReportedAndOtherFailuresAreWarnings)
 {
     writeSidecar(R"({ "normal_flow": true })");
     mapData();
 
+    // Reported like an unreadable texture, so PGLite patches the mesh again at a later open.
+    ReadFailureObserver observer;
     m_pgd->setFileReader(
         [](const std::filesystem::path&) -> std::vector<std::byte> { throw BethesdaDirectory::ReadFailure("busy"); });
     auto slots = hairSlots();
-    EXPECT_THROW(std::ignore = apply(slots), BethesdaDirectory::ReadFailure);
+    {
+        const ScopedObserver scopedObserver(observer);
+        EXPECT_TRUE(apply(slots));
+    }
+    EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(marker().is_null());
+    EXPECT_EQ(observer.readFailures, std::vector<std::filesystem::path> { sidecarPath });
 
+    PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
     m_pgd->setFileReader(
         [](const std::filesystem::path&) -> std::vector<std::byte> { throw std::runtime_error("broken"); });
+    slots = hairSlots();
     EXPECT_TRUE(apply(slots));
     EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(marker().is_null());
     EXPECT_TRUE(warned("it could not be read"));
-}
-
-TEST_F(PatcherMeshPostHairSidecarTest,
-       ATextureSetWithoutSlot7IsLeftToTheFlowMatch)
-{
-    writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
-    mapData();
-
-    // A texture set without slot 7 cannot hold the flow map.
-    m_builder.textureSet(m_shape)->textures.resize(6);
-    auto slots = hairSlots();
-    EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(slots[7], hairFlow);
-    EXPECT_TRUE(warned("too few for the flow map"));
-
-    // Eight slots end with slot 7.
-    PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
-    m_builder.textureSet(m_shape)->textures.resize(8);
-    slots = hairSlots();
-    EXPECT_TRUE(apply(slots));
-    EXPECT_EQ(slots[7], customFlow);
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
@@ -322,12 +402,15 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     other->ShaderPropertyRef()->index = m_shape->ShaderPropertyRef()->index;
     mapData();
 
+    // The "_flow" match applies as it did before sidecars.
     auto slots = hairSlots();
-    EXPECT_FALSE(apply(slots));
+    EXPECT_TRUE(apply(slots));
+    EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(marker().is_null());
     EXPECT_TRUE(warned("shares an animated shader"));
 
-    // A flow map is not written either, so the "_flow" match applies as it did before sidecars.
+    // A flow map is not written either.
+    PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
     writeSidecar(R"({ "flow_map": "textures\\h\\custom_flow.dds" })");
     mapData();
     TestLog::clear();
