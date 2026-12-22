@@ -33,7 +33,7 @@ namespace {
 constexpr const char* keyNormalFlow = "normal_flow";
 constexpr const char* keyFlowMap = "flow_map";
 constexpr const char* keyStrandMap = "strand_map";
-constexpr const char* keyRoughness = "roughness";
+constexpr const char* keyRoughnessScale = "roughness_scale";
 
 /// @brief What the sidecar of a hair normal map asks for
 struct HairSidecar {
@@ -111,7 +111,7 @@ std::optional<HairSidecar> readSidecar(const std::wstring& normalMap)
             }
 
             sidecar.flowMap = std::move(flowMap);
-        } else if (key == keyStrandMap || key == keyRoughness) {
+        } else if (key == keyStrandMap || key == keyRoughnessScale) {
             const bool isValid = key == keyStrandMap ? value.is_string() : value.is_number();
             if (!isValid)
                 Logger::warn(L"Ignoring \"{}\" in hair sidecar {}: wrong type", wideKey, sidecarPath.wstring());

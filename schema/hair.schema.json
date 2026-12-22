@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "properties": {
     "normal_flow": {
-      "description": "true: the normal map holds the flow map in its blue and alpha channels (Community Shaders). PGPatcher adds an NiIntegerExtraData named CSHairNormalFlow with value 1 to the shader, unless the shader has a block of that name already, and removes a _flow map from the back light slot. Hair already marked this way gets no flow map. Wins over flow_map.",
+      "description": "true: the normal map holds the flow map in its blue and alpha channels (Community Shaders). PGPatcher adds an NiIntegerExtraData named CSHairNormalFlow with value 1 to the shader, unless the shader has a block of that name already, and removes a flow map from the back light slot along with Back_Lighting. Hair already marked this way gets no flow map. Wins over flow_map when the marker is added.",
       "type": "boolean"
     },
     "flow_map": {
@@ -18,8 +18,8 @@
       "description": "Reserved: not applied yet. Path of a hair strand map for slot 2, for a planned Community Shaders hair material.",
       "type": "string"
     },
-    "roughness": {
-      "description": "Reserved: not applied yet. Hair roughness scale like True PBR's roughness_scale (1.0 is no change), for a planned Community Shaders hair material.",
+    "roughness_scale": {
+      "description": "Reserved: not applied yet. Hair roughness scale like True PBR's (1.0 is no change), for a planned Community Shaders hair material.",
       "type": "number"
     }
   },

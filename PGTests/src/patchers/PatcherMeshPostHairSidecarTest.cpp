@@ -40,6 +40,7 @@ constexpr const wchar_t* hairDiffuse = L"textures\\h\\hair.dds";
 constexpr const wchar_t* hairNormal = L"textures\\h\\hair_n.dds";
 constexpr const wchar_t* hairFlow = L"textures\\h\\hair_flow.dds";
 constexpr const wchar_t* customFlow = L"textures\\h\\custom_flow.dds";
+constexpr const wchar_t* hairBacklight = L"textures\\h\\hair_b.dds";
 constexpr const wchar_t* sidecarPath = L"textures\\h\\hair_n.json";
 
 PGTypes::TextureSet hairSlots()
@@ -201,15 +202,18 @@ TEST_F(PatcherMeshPostHairSidecarTest,
        NormalFlowKeepsABackLightMapInSlot7)
 {
     writeSidecar(R"({ "normal_flow": true })");
+    TestUtil::writeFile(dataDir() / hairBacklight, "DDS");
     mapData();
+    m_pgd->setTextureType(hairBacklight, TextureType::Backlight);
+    ASSERT_EQ(m_pgd->textureType(hairBacklight), TextureType::Backlight);
     PGNIFUtil::setShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
 
-    // A texture that is not typed as a flow map is the author's back light.
+    // A texture typed as a back light map is the author's back light.
     auto slots = hairSlots();
-    slots[7] = customFlow;
+    slots[7] = hairBacklight;
     EXPECT_TRUE(apply(slots));
     EXPECT_EQ(marker(), integerMarker);
-    EXPECT_EQ(slots[7], customFlow);
+    EXPECT_EQ(slots[7], hairBacklight);
     EXPECT_TRUE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 }
 
@@ -320,7 +324,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
 TEST_F(PatcherMeshPostHairSidecarTest,
        ReservedKeysChangeNothing)
 {
-    writeSidecar(R"({ "strand_map": "textures\\h\\strand.dds", "roughness": 80 })");
+    writeSidecar(R"({ "strand_map": "textures\\h\\strand.dds", "roughness_scale": 0.8 })");
     mapData();
 
     auto slots = hairSlots();
@@ -355,22 +359,23 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     m_pgd->setFileReader(
         [](const std::filesystem::path&) -> std::vector<std::byte> { throw BethesdaDirectory::ReadFailure("busy"); });
     auto slots = hairSlots();
-    {
-        const ScopedObserver scopedObserver(observer);
-        EXPECT_TRUE(apply(slots));
-    }
+    const ScopedObserver scopedObserver(observer);
+    EXPECT_TRUE(apply(slots));
     EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(marker().is_null());
     EXPECT_EQ(observer.readFailures, std::vector<std::filesystem::path> { sidecarPath });
 
+    // Any other failure is a warning and is not reported for a retry.
     PGNIFUtil::clearShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING);
+    TestLog::clear();
     m_pgd->setFileReader(
         [](const std::filesystem::path&) -> std::vector<std::byte> { throw std::runtime_error("broken"); });
     slots = hairSlots();
     EXPECT_TRUE(apply(slots));
     EXPECT_EQ(slots[7], hairFlow);
     EXPECT_TRUE(marker().is_null());
-    EXPECT_TRUE(warned("it could not be read"));
+    EXPECT_TRUE(warned("it could not be read: broken"));
+    EXPECT_EQ(observer.readFailures.size(), 1U);
 }
 
 TEST_F(PatcherMeshPostHairSidecarTest,
