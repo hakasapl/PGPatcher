@@ -20,6 +20,7 @@
 #include <spdlog/common.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -758,6 +759,62 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     patcher.applyShader(*plain);
     EXPECT_EQ(m_builder.lightingShader(plain)->GetShaderType(), nifly::BSLSP_DEFAULT);
     EXPECT_EQ(chain(*m_builder.lightingShader(plain)), glow);
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
+       SmoothAngleOpensNoSeamsBetweenShapes)
+{
+    // A quad on either side of the stone's shares one of its edges and slopes down from there. All normals of the mesh
+    // point up, so it shades as one surface.
+    const auto addSlope = [this](const std::string& name, float offset, float slopeX, float seamX) {
+        auto* const slope = m_builder.addShape(name, slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
+        for (auto& vertex : slope->vertData) {
+            vertex.vert.x += offset;
+            vertex.vert.z = slopeX * (vertex.vert.x - seamX);
+        }
+        return slope;
+    };
+    auto* const gentle = addSlope("Gentle", 1, -1, 1); // 45 degrees.
+    auto* const steep = addSlope("Steep", -1, 3, 0); // 72 degrees.
+    auto* const flat = addSlope("Flat", 0, 0, 0); // On top of the stone, a third shape at the seam.
+    auto* const folded = addSlope("Folded", -1, 1, 0); // 45 degrees, but the mesh has an edge there.
+    const float half = std::sqrt(0.5F);
+    m_builder.nif().SetNormalsForShape(folded, std::vector<nifly::Vector3>(4, { -half, 0, half }));
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\smooth.json", R"([{"texture": "a\\stone", "smooth_angle": 60}])");
+    m_pgd->populateFileMap(false, false);
+    PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\smooth.json" }, false);
+    PatcherMeshShaderTruePBR patcher(meshPath, &m_builder.nif());
+
+    const auto smooth = [&](nifly::NiShape& shape) {
+        auto patched = slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds");
+        const auto matches = matchesFor(patcher, patched);
+        ASSERT_EQ(matches.size(), 1U);
+        patcher.applyPatch(patched, shape, matches[0]);
+    };
+    const auto normal
+        = [this](nifly::NiShape* shape, size_t vert) { return m_builder.nif().GetNormalsForShape(shape)->at(vert); };
+    constexpr float byteStep = 0.02F; // Normals are stored as bytes.
+
+    smooth(*m_shape);
+    smooth(*flat);
+    smooth(*steep);
+    smooth(*folded);
+    smooth(*gentle);
+    smooth(*m_shape); // A shape can match more than one entry.
+
+    // Vertices 1 and 2 of the stone lie on vertices 0 and 3 of the gentle slope.
+    for (const auto& [mine, theirs] : { std::pair { 1, 0 }, std::pair { 2, 3 } }) {
+        const auto seam = normal(m_shape, mine);
+        EXPECT_NEAR(seam.DistanceTo(normal(gentle, theirs)), 0, byteStep);
+        EXPECT_NEAR(seam.DistanceTo(normal(flat, mine)), 0, byteStep);
+        EXPECT_GT(seam.x, 0.2F) << "Between the faces.";
+    }
+    // The fold to the steep slope is sharper than the angle, the one to the folded slope an edge of the mesh, and away
+    // from the seam nothing changes.
+    EXPECT_NEAR(normal(m_shape, 0).z, 1, byteStep);
+    EXPECT_NEAR(normal(folded, 1).z, half, byteStep);
+    EXPECT_NEAR(normal(steep, 1).z, 1 / std::sqrt(10.0F), byteStep);
+    EXPECT_NEAR(normal(gentle, 1).z, std::cos(45 * nifly::DEG2RAD), byteStep);
 }
 
 TEST_F(PatcherMeshShaderTruePBRTest,

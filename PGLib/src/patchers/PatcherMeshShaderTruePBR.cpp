@@ -40,6 +40,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -890,6 +891,99 @@ void PatcherMeshShaderTruePBR::loadOptions(const bool& checkPaths,
 
 bool PatcherMeshShaderTruePBR::checksPaths() { return s_checkPaths; }
 
+void PatcherMeshShaderTruePBR::smoothAcrossShapes(nifly::NiShape& nifShape,
+                                                  float smoothAngle,
+                                                  std::vector<nifly::Vector3> originalNormals)
+{
+    const auto* const smoothedNormals = nif()->GetNormalsForShape(&nifShape);
+    if (!smoothedNormals || smoothedNormals->size() != originalNormals.size())
+        return;
+
+    // Every normal is worked out from the shapes' own ones, so the order the shapes are smoothed in does not matter.
+    const auto previous = std::ranges::find(m_smoothedShapes, &nifShape, &SmoothedShape::shape);
+    if (previous == m_smoothedShapes.end()) {
+        m_smoothedShapes.push_back({ &nifShape, smoothAngle, std::move(originalNormals), *smoothedNormals });
+    } else {
+        // An earlier entry smoothed the shape already.
+        previous->angle = smoothAngle;
+        previous->normals = *smoothedNormals;
+    }
+
+    // The vertices of all smoothed shapes in the same space, by their x to find the ones that touch.
+    struct Vertex {
+        nifly::Vector3 position;
+        size_t shape;
+        size_t index;
+    };
+    std::vector<Vertex> vertices;
+    for (size_t shape = 0; shape < m_smoothedShapes.size(); shape++) {
+        auto* const smoothed = m_smoothedShapes[shape].shape;
+        const auto* const positions = nif()->GetVertsForShape(smoothed);
+        if (!positions || positions->size() != m_smoothedShapes[shape].normals.size()
+            || nif()->GetParentNode(smoothed) != nif()->GetParentNode(&nifShape)
+            || !smoothed->GetTransformToParent().IsNearlyEqualTo(nifShape.GetTransformToParent()))
+            continue;
+        for (size_t i = 0; i < positions->size(); i++)
+            vertices.push_back({ positions->at(i), shape, i });
+    }
+    std::ranges::sort(vertices, { }, [](const Vertex& vertex) { return vertex.position.x; });
+
+    // Vertices at one position belong together if their normals are within the angle and, between shapes, there was no
+    // edge between them in the mesh. Every vertex points to another one of its group, the last one to itself.
+    constexpr float maxDistance = 0.001F; // Rounding only.
+    constexpr float maxOriginalAngle = 10 * nifly::DEG2RAD;
+    std::vector<size_t> next(vertices.size());
+    std::iota(next.begin(), next.end(), size_t { 0 });
+    const auto groupOf = [&next](size_t i) {
+        while (next[i] != i)
+            i = next[i] = next[next[i]];
+        return i;
+    };
+    const auto belongTogether = [this](const Vertex& a, const Vertex& b) {
+        const auto& shapeA = m_smoothedShapes[a.shape];
+        const auto& shapeB = m_smoothedShapes[b.shape];
+        return a.position.DistanceTo(b.position) <= maxDistance
+            && shapeA.normals[a.index].angle(shapeB.normals[b.index])
+            < std::min(shapeA.angle, shapeB.angle) * nifly::DEG2RAD
+            && (a.shape == b.shape
+                || shapeA.originalNormals[a.index].angle(shapeB.originalNormals[b.index]) < maxOriginalAngle);
+    };
+    for (size_t i = 0; i < vertices.size(); i++) {
+        for (size_t j = i + 1; j < vertices.size() && vertices[j].position.x <= vertices[i].position.x + maxDistance;
+             j++) {
+            if (belongTogether(vertices[i], vertices[j]))
+                next[groupOf(j)] = groupOf(i);
+        }
+    }
+
+    // A group that spans shapes gets one normal, as nifly does it within a shape. All others keep the shape's own.
+    struct Group {
+        nifly::Vector3 normal;
+        bool spansShapes = false;
+    };
+    std::vector<Group> groups(vertices.size());
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto first = groupOf(i);
+        auto& group = groups[first];
+        group.normal += m_smoothedShapes[vertices[i].shape].normals[vertices[i].index];
+        group.spansShapes |= vertices[i].shape != vertices[first].shape;
+    }
+    std::map<size_t, std::vector<nifly::Vector3>> newNormals;
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto& [position, shape, index] = vertices[i];
+        auto& normals = newNormals.try_emplace(shape, m_smoothedShapes[shape].normals).first->second;
+        const auto& group = groups[groupOf(i)];
+        if (group.spansShapes) {
+            normals[index] = group.normal;
+            normals[index].Normalize();
+        }
+    }
+    for (const auto& [shape, normals] : newNormals) {
+        nif()->SetNormalsForShape(m_smoothedShapes[shape].shape, normals);
+        nif()->CalcTangentsForShape(m_smoothedShapes[shape].shape);
+    }
+}
+
 bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
                                              nlohmann::json& truePBRData,
                                              const std::wstring& matchedPath,
@@ -908,6 +1002,7 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
     if (truePBRData.contains("delete") && truePBRData["delete"].is_boolean() && truePBRData["delete"]) {
         // nifly deletes the alpha property of a deleted shape even when another shape, maybe an ignored one, uses it.
         PGNIFUtil::deleteAlphaProperty(*nif(), *nifShape);
+        std::erase_if(m_smoothedShapes, [nifShape](const auto& smoothed) { return smoothed.shape == nifShape; });
         nif()->DeleteShape(nifShape);
         isChanged = true;
         return isChanged;
@@ -920,7 +1015,11 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
 
     // "smooth_angle" attribute.
     if (truePBRData.contains("smooth_angle") && truePBRData["smooth_angle"].is_number()) {
-        nif()->CalcNormalsForShape(nifShape, true, true, truePBRData["smooth_angle"]);
+        const float smoothAngle = truePBRData["smooth_angle"];
+        const auto* const normals = nif()->GetNormalsForShape(nifShape);
+        auto originalNormals = normals ? *normals : std::vector<nifly::Vector3> { };
+        nif()->CalcNormalsForShape(nifShape, true, true, smoothAngle);
+        smoothAcrossShapes(*nifShape, smoothAngle, std::move(originalNormals));
         nif()->CalcTangentsForShape(nifShape);
         isChanged = true;
     }
