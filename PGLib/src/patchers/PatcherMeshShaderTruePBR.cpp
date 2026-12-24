@@ -15,6 +15,7 @@
 
 #include "Animation.hpp"
 #include "BasicTypes.hpp"
+#include "ExtraData.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Object3d.hpp"
@@ -48,6 +49,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -937,7 +939,7 @@ void PatcherMeshShaderTruePBR::finishMesh()
         }
     }
 
-    // The vertices that lie where another shape can touch theirs.
+    // The vertices that lie where another shape can touch theirs, without the ones whose normals the mesh locks.
     struct Vertex {
         nifly::Vector3 position;
         nifly::Vector3 normal;
@@ -948,12 +950,20 @@ void PatcherMeshShaderTruePBR::finishMesh()
     for (size_t shape = 0; shape < shapeCount; shape++) {
         if (neighbors[shape].empty())
             continue;
-        const auto& positions = *nif()->GetVertsForShape(m_smoothedShapes[shape].shape);
-        const auto& normals = *nif()->GetNormalsForShape(m_smoothedShapes[shape].shape);
+        auto* const nifShape = m_smoothedShapes[shape].shape;
+        std::unordered_set<uint32_t> locked;
+        for (const auto& extraDataRef : nifShape->extraDataRefs) {
+            auto* const integers = nif()->GetHeader().GetBlock<nifly::NiIntegersExtraData>(extraDataRef);
+            if (integers && integers->name == "LOCKEDNORM")
+                locked.insert(integers->integersData.begin(), integers->integersData.end());
+        }
+        const auto& positions = *nif()->GetVertsForShape(nifShape);
+        const auto& normals = *nif()->GetNormalsForShape(nifShape);
         for (size_t i = 0; i < positions.size(); i++) {
             const auto& position = positions[i];
-            if (std::ranges::any_of(neighbors[shape],
-                                    [&](size_t other) { return overlap({ position, position }, bounds[other]); }))
+            if (!locked.contains(static_cast<uint32_t>(i)) && std::ranges::any_of(neighbors[shape], [&](size_t other) {
+                    return overlap({ position, position }, bounds[other]);
+                }))
                 vertices.push_back({ position, normals[i], shape, i });
         }
     }
@@ -1011,7 +1021,7 @@ void PatcherMeshShaderTruePBR::finishMesh()
         }
     }
 
-    // A group that spans shapes gets one normal, as nifly does it within a shape. All others keep the shape's own.
+    // A group that spans shapes gets one normal. All others keep the shape's own.
     struct Group {
         nifly::Vector3 normal;
         bool spansShapes = false;

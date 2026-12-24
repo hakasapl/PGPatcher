@@ -12,6 +12,7 @@
 
 #include "Animation.hpp"
 #include "BasicTypes.hpp"
+#include "ExtraData.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
@@ -778,6 +779,12 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     auto* const steep = addSlope("Steep", -1, 3, 0); // 72 degrees.
     auto* const flat = addSlope("Flat", 0, 0, 0); // On top of the stone, a third shape at the seam.
     auto* const folded = addSlope("Folded", -1, 1, 0); // 45 degrees, but the mesh has an edge there.
+    auto* const locked = addSlope("Locked", 1, -1, 1); // On top of the gentle one, but the mesh locks its normals.
+    auto lockedNormals = std::make_unique<nifly::NiIntegersExtraData>();
+    lockedNormals->name.get() = "LOCKEDNORM";
+    for (uint32_t vertex = 0; vertex < 4; vertex++)
+        lockedNormals->integersData.push_back(vertex);
+    m_builder.nif().AssignExtraData(locked, std::move(lockedNormals));
     const float half = std::sqrt(0.5F);
     m_builder.nif().SetNormalsForShape(folded, std::vector<nifly::Vector3>(4, { -half, 0, half }));
     TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\smooth.json", R"([{"texture": "a\\stone", "smooth_angle": 60}])");
@@ -800,6 +807,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     smooth(*steep);
     smooth(*folded);
     smooth(*gentle);
+    smooth(*locked);
     smooth(*m_shape); // A shape can match more than one entry.
     patcher.finishMesh();
 
@@ -813,6 +821,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     // The fold to the steep slope is sharper than the angle, the one to the folded slope an edge of the mesh, and away
     // from the seam nothing changes.
     EXPECT_NEAR(normal(m_shape, 0).z, 1, byteStep);
+    EXPECT_NEAR(normal(locked, 0).z, 1, byteStep);
     EXPECT_NEAR(normal(folded, 1).z, half, byteStep);
     EXPECT_NEAR(normal(steep, 1).z, 1 / std::sqrt(10.0F), byteStep);
     EXPECT_NEAR(normal(gentle, 1).z, std::cos(45 * nifly::DEG2RAD), byteStep);
