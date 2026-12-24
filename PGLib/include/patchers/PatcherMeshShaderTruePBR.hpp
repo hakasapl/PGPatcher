@@ -354,29 +354,22 @@ public:
     static void loadOptions(const bool& checkPaths,
                             const bool& shouldPrintNonExistentPaths);
 
+    /**
+     * @brief Closes the seams that smoothing one shape at a time opens: where the normals of two smoothed shapes agreed
+     * in the mesh, a surface split into one shape per texture, they are smoothed across the shapes as well
+     */
+    void finishMesh() override;
+
 private:
     /// @brief A shape "smooth_angle" was applied to
     struct SmoothedShape {
         nifly::NiShape* shape;
         float angle; /** In degrees. */
         std::vector<nifly::Vector3> originalNormals; /** The ones of the mesh, before any smoothing. */
-        std::vector<nifly::Vector3> normals; /** Its own smoothed ones, before other shapes were taken into account. */
     };
 
     /// @brief The shapes of the mesh "smooth_angle" was applied to so far
     std::vector<SmoothedShape> m_smoothedShapes;
-
-    /**
-     * @brief Closes the seams that smoothing one shape at a time opens: where the normals of two smoothed shapes agreed
-     * in the mesh, a surface split into one shape per texture, they are smoothed across the shapes as well
-     *
-     * @param nifShape Shape whose own normals were just smoothed
-     * @param smoothAngle Its "smooth_angle"
-     * @param originalNormals Its normals before that
-     */
-    void smoothAcrossShapes(nifly::NiShape& nifShape,
-                            float smoothAngle,
-                            std::vector<nifly::Vector3> originalNormals);
 
     /**
      * @brief Applies a single config entry to a shape: geometry attributes (delete, smooth_angle, auto_uv, vertex

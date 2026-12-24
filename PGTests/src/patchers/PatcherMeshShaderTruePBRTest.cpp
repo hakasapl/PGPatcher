@@ -801,6 +801,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     smooth(*folded);
     smooth(*gentle);
     smooth(*m_shape); // A shape can match more than one entry.
+    patcher.finishMesh();
 
     // Vertices 1 and 2 of the stone lie on vertices 0 and 3 of the gentle slope.
     for (const auto& [mine, theirs] : { std::pair { 1, 0 }, std::pair { 2, 3 } }) {

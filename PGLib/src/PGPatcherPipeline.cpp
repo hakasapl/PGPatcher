@@ -152,6 +152,9 @@ bool PGPatcher::processNIF(const std::filesystem::path& nifPath,
         }
     }
 
+    for (const auto& [shader, patcher] : patcherObjects.shaderPatchers)
+        patcher->finishMesh();
+
     // Stock marker blocks that hold no differences are deleted only now, because deleting a block renumbers the
     // blocks behind it.
     PatcherMeshPreStockMarker::removeEmptyMarkers(*nif);
