@@ -15,6 +15,7 @@
 
 #include "Animation.hpp"
 #include "BasicTypes.hpp"
+#include "ExtraData.hpp"
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Object3d.hpp"
@@ -40,6 +41,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -47,6 +49,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -890,6 +893,164 @@ void PatcherMeshShaderTruePBR::loadOptions(const bool& checkPaths,
 
 bool PatcherMeshShaderTruePBR::checksPaths() { return s_checkPaths; }
 
+void PatcherMeshShaderTruePBR::finishMesh()
+{
+    const auto shapeCount = m_smoothedShapes.size();
+    if (shapeCount < 2)
+        return;
+
+    constexpr float maxDistance = 0.001F; // Between vertices at one position, for rounding only.
+
+    struct Bounds {
+        nifly::Vector3 min;
+        nifly::Vector3 max;
+    };
+    const auto overlap = [](const Bounds& a, const Bounds& b) {
+        return a.min.x <= b.max.x + maxDistance && b.min.x <= a.max.x + maxDistance && a.min.y <= b.max.y + maxDistance
+            && b.min.y <= a.max.y + maxDistance && a.min.z <= b.max.z + maxDistance && b.min.z <= a.max.z + maxDistance;
+    };
+    std::vector<Bounds> bounds;
+    std::vector<const nifly::NiNode*> parents;
+    bounds.reserve(shapeCount);
+    parents.reserve(shapeCount);
+    for (const auto& smoothed : m_smoothedShapes) {
+        const auto& positions = *nif()->GetVertsForShape(smoothed.shape);
+        Bounds box { positions.front(), positions.front() };
+        for (const auto& position : positions) {
+            for (int axis = 0; axis < 3; axis++) {
+                box.min[axis] = std::min(box.min[axis], position[axis]);
+                box.max[axis] = std::max(box.max[axis], position[axis]);
+            }
+        }
+        bounds.push_back(box);
+        parents.push_back(nif()->GetParentNode(smoothed.shape));
+    }
+
+    // The shapes each one can touch: the ones in the same space whose bounds overlap.
+    std::vector<std::vector<size_t>> neighbors(shapeCount);
+    for (size_t a = 0; a < shapeCount; a++) {
+        for (size_t b = a + 1; b < shapeCount; b++) {
+            if (parents[a] == parents[b] && overlap(bounds[a], bounds[b])
+                && m_smoothedShapes[a].shape->GetTransformToParent().IsNearlyEqualTo(
+                    m_smoothedShapes[b].shape->GetTransformToParent())) {
+                neighbors[a].push_back(b);
+                neighbors[b].push_back(a);
+            }
+        }
+    }
+
+    // The vertices that lie where another shape can touch theirs, without the ones whose normals the mesh locks.
+    struct Vertex {
+        nifly::Vector3 position;
+        nifly::Vector3 normal;
+        size_t shape;
+        size_t index;
+    };
+    std::vector<Vertex> vertices;
+    for (size_t shape = 0; shape < shapeCount; shape++) {
+        if (neighbors[shape].empty())
+            continue;
+        auto* const nifShape = m_smoothedShapes[shape].shape;
+        std::unordered_set<uint32_t> locked;
+        for (const auto& extraDataRef : nifShape->extraDataRefs) {
+            auto* const integers = nif()->GetHeader().GetBlock<nifly::NiIntegersExtraData>(extraDataRef);
+            if (integers && integers->name == "LOCKEDNORM")
+                locked.insert(integers->integersData.begin(), integers->integersData.end());
+        }
+        const auto& positions = *nif()->GetVertsForShape(nifShape);
+        const auto& normals = *nif()->GetNormalsForShape(nifShape);
+        for (size_t i = 0; i < positions.size(); i++) {
+            const auto& position = positions[i];
+            if (!locked.contains(static_cast<uint32_t>(i)) && std::ranges::any_of(neighbors[shape], [&](size_t other) {
+                    return overlap({ position, position }, bounds[other]);
+                }))
+                vertices.push_back({ position, normals[i], shape, i });
+        }
+    }
+
+    // They are looked up by the cell of a grid they lie in.
+    const auto cellOf = [](float coordinate) {
+        constexpr float cellSize = 64 * maxDistance;
+        return static_cast<int64_t>(std::floor(coordinate / cellSize));
+    };
+    const auto keyOf = [](int64_t x, int64_t y, int64_t z) {
+        constexpr uint64_t mask = 0x1FFFFF; // Cells far apart can share a key, the distance is checked anyway.
+        return ((static_cast<uint64_t>(x) & mask) << 42U) | ((static_cast<uint64_t>(y) & mask) << 21U)
+            | (static_cast<uint64_t>(z) & mask);
+    };
+    std::vector<std::pair<uint64_t, size_t>> grid;
+    grid.reserve(vertices.size());
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto& position = vertices[i].position;
+        grid.emplace_back(keyOf(cellOf(position.x), cellOf(position.y), cellOf(position.z)), i);
+    }
+    std::ranges::sort(grid);
+
+    // Vertices at one position belong together if their normals are within the angle and, between shapes, there was no
+    // edge between them in the mesh. Every vertex points to another one of its group, the last one to itself.
+    constexpr float maxOriginalAngle = 10 * nifly::DEG2RAD;
+    std::vector<size_t> next(vertices.size());
+    std::iota(next.begin(), next.end(), size_t { 0 });
+    const auto groupOf = [&next](size_t i) {
+        while (next[i] != i)
+            i = next[i] = next[next[i]];
+        return i;
+    };
+    const auto belongTogether = [&](const Vertex& a, const Vertex& b) {
+        const auto& shapeA = m_smoothedShapes[a.shape];
+        const auto& shapeB = m_smoothedShapes[b.shape];
+        return a.position.DistanceTo(b.position) <= maxDistance
+            && a.normal.angle(b.normal) < std::min(shapeA.angle, shapeB.angle) * nifly::DEG2RAD
+            && (a.shape == b.shape
+                || (std::ranges::find(neighbors[a.shape], b.shape) != neighbors[a.shape].end()
+                    && shapeA.originalNormals[a.index].angle(shapeB.originalNormals[b.index]) < maxOriginalAngle));
+    };
+    const auto joinCell = [&](size_t i, uint64_t key) {
+        for (auto it = std::ranges::lower_bound(grid, std::pair { key, i + 1 }); it != grid.end() && it->first == key;
+             ++it) {
+            if (belongTogether(vertices[i], vertices[it->second]))
+                next[groupOf(it->second)] = groupOf(i);
+        }
+    };
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto& position = vertices[i].position;
+        for (auto x = cellOf(position.x - maxDistance); x <= cellOf(position.x + maxDistance); x++) {
+            for (auto y = cellOf(position.y - maxDistance); y <= cellOf(position.y + maxDistance); y++)
+                for (auto z = cellOf(position.z - maxDistance); z <= cellOf(position.z + maxDistance); z++)
+                    joinCell(i, keyOf(x, y, z));
+        }
+    }
+
+    // A group that spans shapes gets one normal. All others keep the shape's own.
+    struct Group {
+        nifly::Vector3 normal;
+        bool spansShapes = false;
+    };
+    std::vector<Group> groups(vertices.size());
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto first = groupOf(i);
+        groups[first].normal += vertices[i].normal;
+        groups[first].spansShapes |= vertices[i].shape != vertices[first].shape;
+    }
+    std::map<size_t, std::vector<nifly::Vector3>> newNormals;
+    for (size_t i = 0; i < vertices.size(); i++) {
+        const auto& group = groups[groupOf(i)];
+        if (!group.spansShapes)
+            continue;
+        const auto shape = vertices[i].shape;
+        auto normals = newNormals.find(shape);
+        if (normals == newNormals.end())
+            normals = newNormals.emplace(shape, *nif()->GetNormalsForShape(m_smoothedShapes[shape].shape)).first;
+        auto& normal = normals->second[vertices[i].index];
+        normal = group.normal;
+        normal.Normalize();
+    }
+    for (const auto& [shape, normals] : newNormals) {
+        nif()->SetNormalsForShape(m_smoothedShapes[shape].shape, normals);
+        nif()->CalcTangentsForShape(m_smoothedShapes[shape].shape);
+    }
+}
+
 bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
                                              nlohmann::json& truePBRData,
                                              const std::wstring& matchedPath,
@@ -908,6 +1069,7 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
     if (truePBRData.contains("delete") && truePBRData["delete"].is_boolean() && truePBRData["delete"]) {
         // nifly deletes the alpha property of a deleted shape even when another shape, maybe an ignored one, uses it.
         PGNIFUtil::deleteAlphaProperty(*nif(), *nifShape);
+        std::erase_if(m_smoothedShapes, [nifShape](const auto& smoothed) { return smoothed.shape == nifShape; });
         nif()->DeleteShape(nifShape);
         isChanged = true;
         return isChanged;
@@ -920,7 +1082,15 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
 
     // "smooth_angle" attribute.
     if (truePBRData.contains("smooth_angle") && truePBRData["smooth_angle"].is_number()) {
-        nif()->CalcNormalsForShape(nifShape, true, true, truePBRData["smooth_angle"]);
+        const float smoothAngle = truePBRData["smooth_angle"];
+        // Smoothing across shapes needs the normals of the mesh, see finishMesh().
+        const auto previous = std::ranges::find(m_smoothedShapes, nifShape, &SmoothedShape::shape);
+        if (previous != m_smoothedShapes.end())
+            previous->angle = smoothAngle; // An earlier entry smoothed the shape already.
+        else if (const auto* const normals = nif()->GetNormalsForShape(nifShape);
+                 normals && !normals->empty() && normals->size() == nif()->GetVertsForShape(nifShape)->size())
+            m_smoothedShapes.push_back({ nifShape, smoothAngle, *normals });
+        nif()->CalcNormalsForShape(nifShape, true, true, smoothAngle);
         nif()->CalcTangentsForShape(nifShape);
         isChanged = true;
     }
