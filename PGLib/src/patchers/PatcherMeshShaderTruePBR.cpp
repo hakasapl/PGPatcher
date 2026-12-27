@@ -915,7 +915,7 @@ void PatcherMeshShaderTruePBR::finishMesh()
     parents.reserve(shapeCount);
     for (const auto& smoothed : m_smoothedShapes) {
         const auto& positions = *nif()->GetVertsForShape(smoothed.shape);
-        Bounds box { positions.front(), positions.front() };
+        Bounds box { .min = positions.front(), .max = positions.front() };
         for (const auto& position : positions) {
             for (int axis = 0; axis < 3; axis++) {
                 box.min[axis] = std::min(box.min[axis], position[axis]);
@@ -962,9 +962,9 @@ void PatcherMeshShaderTruePBR::finishMesh()
         for (size_t i = 0; i < positions.size(); i++) {
             const auto& position = positions[i];
             if (!locked.contains(static_cast<uint32_t>(i)) && std::ranges::any_of(neighbors[shape], [&](size_t other) {
-                    return overlap({ position, position }, bounds[other]);
+                    return overlap({ .min = position, .max = position }, bounds[other]);
                 }))
-                vertices.push_back({ position, normals[i], shape, i });
+                vertices.push_back({ .position = position, .normal = normals[i], .shape = shape, .index = i });
         }
     }
 
@@ -1089,7 +1089,7 @@ bool PatcherMeshShaderTruePBR::applyOnePatch(nifly::NiShape* nifShape,
             previous->angle = smoothAngle; // An earlier entry smoothed the shape already.
         else if (const auto* const normals = nif()->GetNormalsForShape(nifShape);
                  normals && !normals->empty() && normals->size() == nif()->GetVertsForShape(nifShape)->size())
-            m_smoothedShapes.push_back({ nifShape, smoothAngle, *normals });
+            m_smoothedShapes.push_back({ .shape = nifShape, .angle = smoothAngle, .originalNormals = *normals });
         nif()->CalcNormalsForShape(nifShape, true, true, smoothAngle);
         nif()->CalcTangentsForShape(nifShape);
         isChanged = true;
