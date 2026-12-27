@@ -349,13 +349,18 @@ private:
                                const nifly::NiShape& shapeB);
 
     /**
-     * @brief Compares two BSLightingShaderProperty blocks for equivalence (every field of the SSE mesh format).
+     * @brief Compares two BSLightingShaderProperty blocks for equivalence (every field of the SSE mesh format, and the
+     * extra data a patcher may add, see PGMaterialState::managedExtraDataNames()).
      *
+     * @param meshA NIF of the first shader property.
      * @param shaderA First shader property.
+     * @param meshB NIF of the second shader property.
      * @param shaderB Second shader property.
      * @return true if the shader properties are equivalent.
      */
-    static bool compareBSLightingShaderProperty(const nifly::BSLightingShaderProperty& shaderA,
+    static bool compareBSLightingShaderProperty(const nifly::NifFile& meshA,
+                                                const nifly::BSLightingShaderProperty& shaderA,
+                                                const nifly::NifFile& meshB,
                                                 const nifly::BSLightingShaderProperty& shaderB);
 
     /**

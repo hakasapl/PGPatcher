@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -36,6 +37,7 @@ constexpr const char* keyTextureCount = "texture_count";
 constexpr const char* keyTextures = "textures";
 constexpr const char* keyShader = "shader";
 constexpr const char* keyAlphaProperty = "alpha_property";
+constexpr const char* keyExtraData = "extra_data";
 
 /// @brief Keeps the entries of stock whose value differs from the matching entry of current.
 nlohmann::json differingEntries(const nlohmann::json& stock,
@@ -208,6 +210,13 @@ nlohmann::json PatcherMeshPreStockMarker::captureStock(nifly::NifFile& nif,
 
     stock[keyShader] = PGMaterialState::shaderToJSON(*shader);
     stock[keyAlphaProperty] = PGMaterialState::alphaPropertyToJSON(nif, nifShape);
+    // Only the names the stock shader has no block of: a patch never changes a block the stock shader has, so there is
+    // nothing to revert for it.
+    auto extraData = PGMaterialState::extraDataToJSON(nif, *shader);
+    for (auto it = extraData.begin(); it != extraData.end();)
+        it = it->is_null() ? std::next(it) : extraData.erase(it);
+
+    stock[keyExtraData] = std::move(extraData);
 
     return stock;
 }
@@ -242,6 +251,18 @@ nlohmann::json PatcherMeshPreStockMarker::diffStock(nifly::NifFile& nif,
         const auto fields = differingEntries(*shaderIt, PGMaterialState::shaderToJSON(*shader));
         if (!fields.empty())
             differences[keyShader] = fields;
+    }
+
+    // A name the stock shader has no block of that has blocks now. A stock from a mod's block may hold other values,
+    // which have nothing to revert.
+    const auto extraDataIt = stock.find(keyExtraData);
+    if (extraDataIt != stock.end() && extraDataIt->is_object()) {
+        auto entries = differingEntries(*extraDataIt, PGMaterialState::extraDataToJSON(nif, *shader));
+        for (auto it = entries.begin(); it != entries.end();)
+            it = it->is_null() ? std::next(it) : entries.erase(it);
+
+        if (!entries.empty())
+            differences[keyExtraData] = std::move(entries);
     }
 
     // Null stands for a shape without an alpha property.
@@ -449,6 +470,13 @@ bool PatcherMeshPreStockMarker::restoreStock(nifly::NifFile& nif,
     const auto shaderIt = stock.find(keyShader);
     if (shaderIt != stock.end() && shaderIt->is_object())
         isChanged |= PGMaterialState::shaderFromJSON(shader, *shaderIt);
+
+    // Extra data a patcher added. Patchers only add a managed block to a shader that has none, so restoring removes
+    // the blocks of a name the stock shader did not have and leaves every other block alone. An animated shader other
+    // shapes still share keeps its blocks, as patchers leave it alone too, so the difference stays recorded.
+    const auto extraDataIt = stock.find(keyExtraData);
+    if (extraDataIt != stock.end() && shader.extraDataRefs.GetSize() && !PGNIFUtil::isShaderShared(nif, nifShape))
+        isChanged |= PGMaterialState::extraDataFromJSON(nif, shader, *extraDataIt);
 
     // Alpha property. An alpha property other shapes share is copied for this shape as well, unless it has a
     // controller (see PGNIFUtil).

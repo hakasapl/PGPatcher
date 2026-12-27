@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/hakasapl/PGPatcher/main/schema/hair.schema.json",
+  "title": "PGPatcher hair sidecar",
+  "description": "A JSON file next to a hair normal map, named like it with a .json extension (textures\\hair\\foo_n.dds and textures\\hair\\foo_n.json). The Add Hair Flow Map post-patcher applies it to every hair tint shape whose normal map slot holds that texture, facegen meshes included. Like any other file, the sidecar that wins in the load order is the one used. A key with the wrong type is ignored with a warning; the other keys still apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "normal_flow": {
+      "description": "true: the normal map holds the flow map in its blue and alpha channels (Community Shaders). PGPatcher adds an NiIntegerExtraData named CSHairNormalFlow with value 1 to the shader, unless the shader has a block of that name already, and removes a flow map from the back light slot along with Back_Lighting. Hair already marked this way gets no flow map. Wins over flow_map when the marker is added.",
+      "type": "boolean"
+    },
+    "flow_map": {
+      "description": "Path of the flow map, read like a texture slot path (relative to the textures folder or starting with textures\\), ASCII only. PGPatcher puts it into the back light slot (slot 7) and turns Back_Lighting on. This wins over loose undeclared _flow maps. A path that is not in the load order is ignored with a warning.",
+      "type": "string"
+    },
+    "strand_map": {
+      "description": "Reserved: not applied yet. Path of a hair strand map for slot 2, for a planned Community Shaders hair material.",
+      "type": "string"
+    },
+    "roughness_scale": {
+      "description": "Reserved: not applied yet. Hair roughness scale like True PBR's (1.0 is no change), for a planned Community Shaders hair material.",
+      "type": "number"
+    }
+  },
+  "examples": [
+    {
+      "normal_flow": true
+    },
+    {
+      "flow_map": "textures\\hair\\foo_flow.dds"
+    }
+  ]
+}

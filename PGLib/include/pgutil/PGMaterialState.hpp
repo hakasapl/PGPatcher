@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
+#include <vector>
 
 /**
  * @brief The material of a shape as the patchers see it: the fields of its BSLightingShaderProperty, its texture set
@@ -118,6 +120,63 @@ bool alphaPropertyFromJSON(nifly::NifFile& nif,
  */
 bool isAlphaPropertyEqual(const nifly::NiAlphaProperty* alphaA,
                           const nifly::NiAlphaProperty* alphaB);
+
+/// @brief Name of the NiIntegerExtraData on a hair shader that tells Community Shaders the normal map holds the flow
+/// map in its blue and alpha channels
+constexpr const char* extraDataCSHairNormalFlow = "CSHairNormalFlow";
+
+/**
+ * @brief Names of the shader extra data blocks a patcher may add
+ *
+ * The permutation tracker compares these blocks and the stock marker records them, like the shader fields, so a patch
+ * that only adds one of them still counts as a change.
+ *
+ * @return The names, in a fixed order
+ */
+const std::vector<std::string>& managedExtraDataNames();
+
+/**
+ * @brief Serializes the managed extra data of a shader (see managedExtraDataNames())
+ *
+ * @param nif NIF the shader belongs to
+ * @param shader Shader to serialize
+ * @return JSON object with one entry per managed name: null when the shader has no block of that name, otherwise an
+ * array with one object per block of that name in list order, holding the block type ("type") and its integer or
+ * string value ("value", null for any other type)
+ */
+nlohmann::json extraDataToJSON(const nifly::NifFile& nif,
+                               const nifly::BSLightingShaderProperty& shader);
+
+/**
+ * @brief Applies a managed extra data state to a shader
+ *
+ * A null entry removes every block of that name from the shader. An array leaves the blocks as they are: patchers only
+ * ever add a managed block to a shader that has none, so a block that was there in the stock state was never changed.
+ *
+ * @param nif NIF the shader belongs to
+ * @param shader Shader to change
+ * @param state JSON as returned by extraDataToJSON(), possibly with names left out
+ * @return true The shader changed
+ * @return false The shader already had this state
+ */
+bool extraDataFromJSON(nifly::NifFile& nif,
+                       nifly::BSLightingShaderProperty& shader,
+                       const nlohmann::json& state);
+
+/**
+ * @brief Compares the managed extra data of two shaders: names, block types, values, count and order
+ *
+ * @param nifA NIF of the first shader
+ * @param shaderA First shader
+ * @param nifB NIF of the second shader
+ * @param shaderB Second shader
+ * @return true The managed extra data is equal
+ * @return false It differs
+ */
+bool isExtraDataEqual(const nifly::NifFile& nifA,
+                      const nifly::BSLightingShaderProperty& shaderA,
+                      const nifly::NifFile& nifB,
+                      const nifly::BSLightingShaderProperty& shaderB);
 
 /**
  * @brief Reads a JSON number as one of the unsigned integer types the mesh format stores

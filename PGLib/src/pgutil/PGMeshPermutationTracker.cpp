@@ -606,7 +606,7 @@ bool PGMeshPermutationTracker::compareMesh(const nifly::NifFile& meshA,
             }
             // Compare bslightingshader helper.
             if ((lightingShaderA && lightingShaderB)
-                && (!compareBSLightingShaderProperty(*lightingShaderA, *lightingShaderB))) {
+                && (!compareBSLightingShaderProperty(meshA, *lightingShaderA, meshB, *lightingShaderB))) {
                 return false;
             }
 
@@ -669,7 +669,8 @@ bool PGMeshPermutationTracker::compareMesh(const nifly::NifFile& meshA,
                 return false;
             }
             // Compare bslightingshader helper.
-            if ((bslightingA && bslightingB) && (!compareBSLightingShaderProperty(*bslightingA, *bslightingB)))
+            if ((bslightingA && bslightingB)
+                && (!compareBSLightingShaderProperty(meshA, *bslightingA, meshB, *bslightingB)))
                 return false;
 
             // BSEffectShaderProperty.
@@ -766,10 +767,13 @@ bool PGMeshPermutationTracker::compareNiShape(const nifly::NiShape& shapeA,
     return shapeA.HasVertexColors() == shapeB.HasVertexColors();
 }
 
-bool PGMeshPermutationTracker::compareBSLightingShaderProperty(const nifly::BSLightingShaderProperty& shaderA,
+bool PGMeshPermutationTracker::compareBSLightingShaderProperty(const nifly::NifFile& meshA,
+                                                               const nifly::BSLightingShaderProperty& shaderA,
+                                                               const nifly::NifFile& meshB,
                                                                const nifly::BSLightingShaderProperty& shaderB)
 {
-    return PGMaterialState::isShaderEqual(shaderA, shaderB);
+    return PGMaterialState::isShaderEqual(shaderA, shaderB)
+        && PGMaterialState::isExtraDataEqual(meshA, shaderA, meshB, shaderB);
 }
 
 bool PGMeshPermutationTracker::compareBSEffectShaderProperty(const nifly::BSEffectShaderProperty& shaderA,
