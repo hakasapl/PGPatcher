@@ -91,6 +91,9 @@ public:
     /// @param nifShape shape to apply the shader to
     virtual void applyShader(nifly::NiShape& nifShape) = 0;
 
+    /// @brief Called once per mesh, after all of its shapes were patched
+    virtual void finishMesh() { }
+
     /**
      * @brief Deterministic hash of everything in a match's extraData that influences the patch result.
      *
