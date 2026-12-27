@@ -106,15 +106,11 @@ Settings::Ini Settings::readIni()
     if (file.LoadFile(iniFile().c_str()) < 0)
         return ini;
 
-    ini.menuKey = static_cast<unsigned>(file.GetLongValue(iniSection, "iMenuKey", static_cast<long>(defaultMenuKey)));
-    ini.editorKey
-        = static_cast<unsigned>(file.GetLongValue(iniSection, "iEditorKey", static_cast<long>(defaultEditorKey)));
     ini.logLevel = Logging::levelFromString(file.GetValue(iniSection, "sLogLevel", "info"));
     ini.shouldExcludeFacegens = file.GetBoolValue(iniSection, "bExcludeFacegens", false);
     ini.shouldDisableDynamicCubemap = file.GetBoolValue(iniSection, "bDisableDynamicCubemap", false);
     ini.shouldForceAlwaysCM = file.GetBoolValue(iniSection, "bForceAlwaysCM", false);
     ini.shouldShowLoadingMessage = file.GetBoolValue(iniSection, "bShowLoadingMessage", true);
-    ini.shouldShowWelcomeMessage = file.GetBoolValue(iniSection, "bShowWelcomeMessage", true);
 
     return ini;
 }
@@ -227,34 +223,6 @@ bool Settings::writeLanguage(const std::string& language)
     try {
         ensureParams(settings, PGParams::defaults());
         settings["pglite"]["language"] = language;
-        FileUtil::saveJSON(settingsFile(), settings, true);
-    } catch (const std::exception& e) {
-        Logger::error("Unable to write settings.json: {}", e.what());
-        return false;
-    }
-
-    return true;
-}
-
-bool Settings::readDidOpenMenu()
-{
-    nlohmann::json settings;
-    if (!FileUtil::getJSON(settingsFile(), settings) || !settings.contains("pglite") || !settings["pglite"].is_object())
-        return false;
-
-    const auto& pglite = settings["pglite"];
-    return pglite.contains("didOpenMenu") && pglite["didOpenMenu"].is_boolean() && pglite["didOpenMenu"].get<bool>();
-}
-
-bool Settings::writeDidOpenMenu(const PGParams& params)
-{
-    nlohmann::json settings;
-    if (!FileUtil::getJSON(settingsFile(), settings) || !settings.is_object())
-        settings = nlohmann::json::object();
-
-    try {
-        ensureParams(settings, params);
-        settings["pglite"]["didOpenMenu"] = true;
         FileUtil::saveJSON(settingsFile(), settings, true);
     } catch (const std::exception& e) {
         Logger::error("Unable to write settings.json: {}", e.what());

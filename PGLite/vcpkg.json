@@ -14,12 +14,6 @@
       ]
     },
     "directxtk",
-    {
-      "name": "imgui",
-      "features": [
-        "dx11-binding"
-      ]
-    },
     "nlohmann-json",
     "rapidcsv",
     "rsm-bsa",

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <imgui.h>
+#include <SKSEMenuFramework.h>
 
 #include <chrono>
 #include <cstddef>
@@ -37,10 +37,13 @@ public:
     [[nodiscard]] bool isLoaded() const { return !m_frames.empty(); }
 
     /// @brief The size of a frame in pixels.
-    [[nodiscard]] ImVec2 size() const { return { static_cast<float>(m_width), static_cast<float>(m_height) }; }
+    [[nodiscard]] ImGuiMCP::ImVec2 size() const
+    {
+        return { .x = static_cast<float>(m_width), .y = static_cast<float>(m_height) };
+    }
 
     /// @brief The texture of the frame that is due now, or of the first frame when not animated, for ImGui::Image().
-    [[nodiscard]] ImTextureID frame(bool isAnimated = true) const;
+    [[nodiscard]] ID3D11ShaderResourceView* frame(bool isAnimated = true) const;
 
 private:
     struct Frame {

@@ -47,11 +47,8 @@ class Runtime final : public PatchStream::Provider {
 public:
     /// @brief What the GUI shows about the state of the plugin.
     struct Status {
-        bool isActive = false;
-        bool isReady = false;
         /// @brief The toggle of the status page: false means every stream serves the original mesh.
         bool isEnabled = true;
-        std::optional<std::string> disableReason;
         std::size_t uses = 0;
         std::size_t usedMeshes = 0;
         std::size_t families = 0;
@@ -68,9 +65,6 @@ public:
         /// @brief What the restoration of an enabled offline output did (DESIGN.md section 4.14), nothing without
         /// one.
         std::optional<OfflineOutput::Result> offlineOutput;
-        /// @brief The step the background initialization or Apply is at as a translation key, nullptr when neither
-        /// runs.
-        const char* stage = nullptr;
     };
 
     /// @brief What setMeshBlocked() did to the mesh block list.
@@ -110,14 +104,8 @@ public:
     /// @brief The toggle of the status page, persisted in settings.json. Any thread.
     [[nodiscard]] bool isEnabled() const { return m_isEnabled; }
 
-    /// @brief The menu once its hooks are in place, nullptr before data load and when they could not be installed.
-    /// Any thread.
-    [[nodiscard]] Menu* menu() const { return m_installedMenu; }
-
-    /// @brief Whether the menu key of PGLite.ini opens and closes the menu; a plugin that opens the menu with its own
-    /// keys turns it off for the session (Exports). Any thread.
-    [[nodiscard]] bool isMenuKeyEnabled() const { return m_isMenuKeyEnabled; }
-    void setMenuKeyEnabled(bool isEnabled);
+    /// @brief The menu after plugin registration, or nullptr without SKSE Menu Framework.
+    [[nodiscard]] Menu* menu() const { return m_menu.get(); }
 
     /// @brief The generation of the current plan; deferred record edits of an older plan do nothing.
     [[nodiscard]] unsigned planGeneration() const { return m_planGeneration; }
@@ -145,7 +133,7 @@ public:
     }
 
     /**
-     * @brief The main-thread half of Apply, right before apply() starts on the menu's worker: with MeshReloadFramework
+     * @brief Called on the main thread just before apply(): with MeshReloadFramework
      * loaded, records the models the loaded game shows, so that apply() has the ones whose meshes it changes reloaded.
      */
     void prepareApply();
@@ -184,7 +172,7 @@ public:
     /**
      * @brief Apply (DESIGN.md section 4.8): restores the records, rebuilds the environment and the plan with fresh
      * variant numbers and registers the new variant streams. The caller saves the settings first and calls
-     * prepareApply(). Runs on the menu's worker thread while the game's main thread waits inside Present, so no 3D is
+     * prepareApply(). Runs synchronously on the main thread during the interface draw, so no 3D is
      * built while the records change; blocks until in-flight patches finished. The loaded models whose meshes changed
      * are reloaded right after, after a failed apply too: the reloads run in the frames that follow, and are pending
      * until MeshReloadFramework reports them done (isReloadPending()).
@@ -485,7 +473,7 @@ private:
      * @brief Patches the paths the loaded models load now and has MeshReloadFramework reload the changed ones: a path
      * whose bytes differ from what a model shows, and the record of a model whose alternate textures changed. A path
      * whose bytes are not settled (a first patch that could not read an input) is left as it is. A failure only logs.
-     * Apply's worker, under the exclusive pipeline lock, after the new plan is in place.
+     * Runs on the main thread under the exclusive pipeline lock, after the new plan is in place.
      */
     void reloadChangedMeshes(const std::optional<std::vector<LoadedModel>>& models);
 
@@ -509,9 +497,6 @@ private:
     ClassificationCache m_cache;
     std::unique_ptr<Environment> m_environment;
     std::unique_ptr<Menu> m_menu;
-    /// @brief m_menu once its hooks are in place, for the plugins that open and close it from their threads (Exports).
-    std::atomic<Menu*> m_installedMenu { nullptr };
-    std::atomic<bool> m_isMenuKeyEnabled { true };
     /// @brief The environment build started at input load, joined by the data-load work; invalid when none was.
     std::future<void> m_earlyInitialization;
     bool m_didDetectShaderFrameworks = false;
