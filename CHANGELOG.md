@@ -7,6 +7,7 @@
 - [PGLite] Fixed the language selector showing the code `zh_cn` instead of `简体中文` while another language is selected.
 - [PGLite] Apply now pauses the game and interface while rebuilding the patch plan. Mesh reload progress updates once the game resumes.
 - [PGLite] Removed the standalone menu and editor hotkeys (`iMenuKey` and `iEditorKey`) and the four menu control DLL exports. Run `pgedit` with nothing selected to reopen the last object you opened in the editor this session.
+- [Common] The "smooth_angle" PBR json field no longer opens seams between two shapes it applies to that shade as one surface in the original mesh, seen as hard edges in snow and lighting on thatched roofs
 - [Common] Fixed Add Hair Flow Map not setting the flow map on meshes with fewer than 8 texture slots when no shader patcher is enabled
 - [Common] Add Hair Flow Map now reads a hair sidecar next to the normal map (`<normal>.json`, see `schema/hair.schema.json`): `normal_flow` adds the Community Shaders `CSHairNormalFlow` marker for normal maps that hold the flow map, and `flow_map` names the flow map in place of the `_flow` match
 
