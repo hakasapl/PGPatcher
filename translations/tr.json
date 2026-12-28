@@ -214,7 +214,6 @@
     "stopButton": "Oluşturmayı Durdur / Çık",
     "steps": {
       "preparing": "Hazırlanıyor",
-      "initGpu": "GPU Başlatılıyor",
       "outputDir": "Çıktı klasörü oluşturuluyor ve doğrulanıyor",
       "validatingPlugins": "Eklentiler doğrulanıyor",
       "initPluginPatching": "Eklenti yamalama başlatılıyor",

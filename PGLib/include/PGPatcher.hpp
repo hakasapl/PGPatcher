@@ -10,7 +10,7 @@
 
 #include "Geometry.hpp"
 #include "NifFile.hpp"
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
 #include <spdlog/spdlog.h>

@@ -4,10 +4,10 @@
 
 #include "DDSBuilder.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "patchers/base/PatcherMeshShader.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -17,6 +17,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/common.h>
@@ -47,8 +48,9 @@ PGTypes::TextureSet slots(const std::wstring& diffuse,
 }
 
 /**
- * @brief A data folder with complex material textures (mapped manually, since their classification needs the GPU),
- * one of them with a material JSON, mapped by the global PGDirectory with a global PGD3D for the aspect ratio checks.
+ * @brief A data folder with complex material textures (mapped manually, independent of their classification),
+ * one of them with a material JSON, mapped by the global PGDirectory with a global PGTextures for the aspect ratio
+ * checks.
  */
 class PatcherMeshShaderComplexMaterialTest : public ::testing::Test {
 protected:
@@ -56,7 +58,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     NIFBuilder m_builder;
     nifly::BSTriShape* m_shape = nullptr;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
@@ -78,16 +80,16 @@ protected:
                  L"textures\\a\\wide_m.dds",
                  L"textures\\a\\rock.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 64, 64);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 64, 64);
         }
-        TestUtil::DDSBuilder::writeDDS(dataDir() / L"textures\\a\\wide.dds", 128, 64);
-        TestUtil::writeFile(dataDir() / L"textures\\a\\stone_m.json",
+        TestUtil::DDSBuilder::writeDDS(dataDir() / L"textures/a/wide.dds", 128, 64);
+        TestUtil::writeFile(dataDir() / L"textures/a/stone_m.json",
                             R"({"specular_enabled": false, "specular_color": [0.5, 0.25, 1], "specular_strength": 2,
                                 "glossiness": 50, "environment_map_scale": 0.5, "dynamic_cubemap": false})");
-        TestUtil::writeFile(dataDir() / L"textures\\a\\bad_m.json", "{not json");
+        TestUtil::writeFile(dataDir() / L"textures/a/bad_m.json", "{not json");
 
         m_shape = m_builder.addShape("Stone", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);
@@ -105,13 +107,13 @@ protected:
         m_pgd->addTextureAttribute(L"textures\\a\\metal_m.dds", TextureAttribute::CMMetalness);
         m_pgd->addTextureAttribute(L"textures\\a\\metal_m.dds", TextureAttribute::CMGlossiness);
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
     }
 
     void TearDown() override
     {
         PatcherMeshShaderComplexMaterial::loadOptions(false);
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 
@@ -234,7 +236,7 @@ TEST_F(PatcherMeshShaderComplexMaterialTest,
 
     // A mapped map stays a candidate once a hook output took over its path, so the recorded matches do not depend on
     // the order in which the meshes are patched.
-    TestUtil::DDSBuilder::writeDDS(m_dir / L"Output\\textures\\a\\stone_m.dds", 64, 64);
+    TestUtil::DDSBuilder::writeDDS(m_dir / L"Output/textures/a/stone_m.dds", 64, 64);
     m_pgd->addGeneratedFile(L"textures\\a\\stone_m.dds");
     EXPECT_TRUE(patcher.shouldApply(slots(L"textures\\a\\stone.dds"), matches));
     ASSERT_EQ(matches.size(), 1U);

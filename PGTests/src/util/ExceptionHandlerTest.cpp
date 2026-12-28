@@ -51,6 +51,14 @@ TEST_F(ExceptionHandlerTest,
 }
 
 TEST_F(ExceptionHandlerTest,
+       ReportsTheExceptionTypeByItsSourceName)
+{
+    ExceptionHandler::setException(std::runtime_error(uniqueMessage("type name")), "");
+    ExceptionHandler::throwExceptionOnMainThread();
+    EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "std::runtime_error\" / Message"));
+}
+
+TEST_F(ExceptionHandlerTest,
        ReportsFromTheMainThreadOnly)
 {
     ExceptionHandler::setException(std::runtime_error(uniqueMessage("thread check")), "");

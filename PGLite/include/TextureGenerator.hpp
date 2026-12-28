@@ -148,8 +148,7 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_done;
     /// @brief One generation at a time: the reads and the cache writes go through the mod manager's virtual file
-    /// system, which has failed and crashed under many threads writing at once, and the GPU work is serialized
-    /// anyway.
+    /// system, which has failed and crashed under many threads writing at once.
     std::mutex m_makeMutex;
     std::unordered_map<std::filesystem::path, Entry> m_entries;
 

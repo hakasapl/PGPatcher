@@ -28,7 +28,6 @@
 #include <string>
 #include <tuple>
 #include <vector>
-#include <windows.h>
 
 namespace {
 
@@ -375,15 +374,15 @@ TEST(PGModManagerTest,
     mo2.addModFile(L"ModB", L"meshes\\.hidden\\h.nif");
     mo2.addModFile(L"ModB", L"meshes\\m.nif.mohidden");
     mo2.addModFile(L"ModB", L"meshes\\attr.nif");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"ModB\\meshes\\attr.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"ModB/meshes/attr.nif"));
     mo2.addModFile(L"ModB", L"lightplacer\\lp.json");
     mo2.addModFile(L"ModB", L"meshes\\meta.ini");
     // A hidden copy above a visible one: the walk skips it, so ModB owns the file although the game sees ModA's.
     mo2.addModFile(L"ModA", L"meshes\\b.nif");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"ModA\\meshes\\b.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"ModA/meshes/b.nif"));
     // A hidden archive at the top level is mapped by the walk all the same.
     mo2.addModFile(L"ModB", L"ModB.bsa");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"ModB\\ModB.bsa").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"ModB/ModB.bsa"));
     mo2.addModFile(L"Disabled", L"meshes\\d.nif");
     mo2.addModFile(L"Separators_separator", L"meshes\\s.nif");
     std::filesystem::create_directories(mo2.modsDir() / L"NoFiles");
@@ -487,7 +486,7 @@ TEST(PGModManagerTest,
     const auto mo2Dir = dir / L"MO2";
     const auto globalInstances = dir / L"ModOrganizer";
     std::filesystem::create_directories(mo2Dir);
-    TestUtil::writeFile(globalInstances / L"Global\\modorganizer.ini", "[General]\n");
+    TestUtil::writeFile(globalInstances / L"Global/modorganizer.ini", "[General]\n");
 
     // Nothing to choose from.
     EXPECT_TRUE(PGModManager::runningMO2InstanceDir(mo2Dir, L"", globalInstances).empty());
@@ -727,8 +726,8 @@ TEST(PGModManagerTest,
     for (size_t pos = ini.find('\\'); pos != std::string::npos; pos = ini.find('\\', pos + 2))
         ini.insert(pos, "\\");
     mo2.writeINI(ini);
-    TestUtil::writeFile(profiles / L"Custom\\modlist.txt", "+Mod\n");
-    TestUtil::writeFile(mods / L"Mod\\meshes\\m.nif", "x");
+    TestUtil::writeFile(profiles / L"Custom/modlist.txt", "+Mod\n");
+    TestUtil::writeFile(mods / L"Mod/meshes/m.nif", "x");
 
     PGModManager pgmm(ModManagerType::ModOrganizer2);
     pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
@@ -1029,7 +1028,7 @@ TEST(PGModManagerTest,
     textures.at(3) = L"textures\\a\\stone_p.dds";
     builder.lightingShader(builder.addShape("Shape", textures, nifly::BSLSP_PARALLAX))->shaderFlags1
         |= nifly::SLSF1_PARALLAX;
-    builder.save(fake.dataDir() / L"meshes\\a\\stone.nif");
+    builder.save(fake.dataDir() / L"meshes/a/stone.nif");
     BethesdaGame game = fake.game();
     PGDirectory pgd(&game, fake.gameDir() / L"out");
     pgd.populateFileMap(true, false);

@@ -70,7 +70,7 @@ void Logger::log(spdlog::level::level_enum level,
         return;
     }
 
-    spdlog::log(level, L"{}", message);
+    spdlog::log(level, "{}", StringUtil::utf16toUTF8(message));
 }
 
 void Logger::log(spdlog::level::level_enum level,
@@ -150,7 +150,7 @@ void Logger::flushThreadedBuffer()
             [level](auto&& value) {
                 using T = std::decay_t<decltype(value)>;
                 if constexpr (std::is_same_v<T, std::wstring>)
-                    spdlog::log(level, L"{}", value);
+                    spdlog::log(level, "{}", StringUtil::utf16toUTF8(value));
                 else
                     spdlog::log(level, "{}", value);
             },

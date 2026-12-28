@@ -16,6 +16,7 @@
 #include "Object3d.hpp"
 #include "Particles.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 
 #include <boost/crc.hpp>
@@ -87,12 +88,12 @@ protected:
         NIFBuilder stone;
         stone.addShape("First", stoneTextures());
         stone.addShape("Second", stoneTextures());
-        stone.save(dataDir() / meshPath);
+        stone.save(dataDir() / PGGamePath::toNative(meshPath));
 
         for (const auto* weighted : { weightedPath0, weightedPath1 }) {
             NIFBuilder armor;
             armor.addShape("Body", stoneTextures());
-            armor.save(dataDir() / weighted);
+            armor.save(dataDir() / PGGamePath::toNative(weighted));
         }
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), outDir());
@@ -136,7 +137,7 @@ protected:
     /// @brief Whether the first shape of a saved output carries the hair normal flow marker.
     [[nodiscard]] bool outputHasMarker(const std::filesystem::path& relPath) const
     {
-        const auto mesh = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / relPath));
+        const auto mesh = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(relPath)));
         auto* shape = mesh.GetShapes().at(0);
         const auto* shader = dynamic_cast<nifly::BSLightingShaderProperty*>(mesh.GetShader(shape));
         return shader != nullptr && !PGMaterialState::extraDataToJSON(mesh, *shader)["CSHairNormalFlow"].is_null();
@@ -203,9 +204,9 @@ TEST_F(PGMeshPermutationTrackerTest,
     const auto [results, crcs] = tracker.saveMeshes();
     waitForFiles();
     EXPECT_TRUE(results.empty());
-    EXPECT_EQ(crcs.first, crc32Of(dataDir() / meshPath));
+    EXPECT_EQ(crcs.first, crc32Of(dataDir() / PGGamePath::toNative(meshPath)));
     EXPECT_EQ(crcs.second, 0U);
-    EXPECT_FALSE(std::filesystem::exists(outDir() / meshPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(meshPath)));
 }
 
 TEST_F(PGMeshPermutationTrackerTest,
@@ -226,9 +227,9 @@ TEST_F(PGMeshPermutationTrackerTest,
     EXPECT_EQ(results[0].idxCorrections, (std::unordered_map<int, int> { { 0, 0 }, { 1, 1 } }));
     EXPECT_EQ(results[0].inverseIdxCorrectionsPatching, (std::unordered_map<int, int> { { 0, 0 }, { 1, 1 } }));
 
-    const auto output = outDir() / meshPath;
+    const auto output = outDir() / PGGamePath::toNative(meshPath);
     ASSERT_TRUE(std::filesystem::exists(output));
-    EXPECT_EQ(crcs.first, crc32Of(dataDir() / meshPath));
+    EXPECT_EQ(crcs.first, crc32Of(dataDir() / PGGamePath::toNative(meshPath)));
     EXPECT_EQ(crcs.second, crc32Of(output));
     EXPECT_NE(crcs.first, crcs.second);
     EXPECT_TRUE(m_pgd->isGenerated(meshPath));
@@ -279,11 +280,13 @@ TEST_F(PGMeshPermutationTrackerTest,
     EXPECT_EQ(results[1].meshPath, L"meshes\\_pgpatcher_dups\\1\\a\\stone.nif");
     EXPECT_EQ(results[2].meshPath, L"meshes\\_pgpatcher_dups\\2\\a\\stone.nif");
     for (const auto& result : results) {
-        EXPECT_TRUE(std::filesystem::exists(outDir() / result.meshPath)) << TestUtil::pathToUTF8(result.meshPath);
+        EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(result.meshPath)))
+            << TestUtil::pathToUTF8(result.meshPath);
         EXPECT_TRUE(m_pgd->isGenerated(result.meshPath));
     }
 
-    const auto second = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / results[1].meshPath));
+    const auto second
+        = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(results[1].meshPath)));
     EXPECT_EQ(PGNIFUtil::textureSlot(&second, second.GetShapes()[0], TextureSlots::Diffuse), "textures\\a\\second.dds");
 }
 
@@ -302,8 +305,8 @@ TEST_F(PGMeshPermutationTrackerTest,
     ASSERT_EQ(results.size(), 1U);
     EXPECT_EQ(results[0].meshPath, L"meshes\\_pgpatcher_dups\\1\\a\\stone.nif");
     EXPECT_EQ(crcs.second, 0U); // the base mesh was not written
-    EXPECT_FALSE(std::filesystem::exists(outDir() / meshPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / results[0].meshPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(meshPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(results[0].meshPath)));
 }
 
 TEST_F(PGMeshPermutationTrackerTest,
@@ -353,7 +356,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     three.addShape("A", stoneTextures());
     three.addShape("B", stoneTextures());
     three.addShape("C", stoneTextures());
-    three.save(dataDir() / L"meshes\\a\\three.nif");
+    three.save(dataDir() / L"meshes/a/three.nif");
     m_pgd->populateFileMap(false, false);
 
     PGMeshPermutationTracker tracker(L"meshes\\a\\three.nif");
@@ -368,7 +371,8 @@ TEST_F(PGMeshPermutationTrackerTest,
     EXPECT_EQ(results[0].idxCorrections, (std::unordered_map<int, int> { { 0, 0 }, { 1, -1 }, { 2, 1 } }));
     EXPECT_EQ(results[0].inverseIdxCorrectionsPatching, (std::unordered_map<int, int> { { 0, 0 }, { 1, 2 } }));
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / results[0].meshPath));
+    const auto saved
+        = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(results[0].meshPath)));
     ASSERT_EQ(saved.GetShapes().size(), 2U);
     EXPECT_EQ(saved.GetShapes()[0]->name.get(), "A");
     EXPECT_EQ(saved.GetShapes()[1]->name.get(), "C");
@@ -393,7 +397,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     // Effect shaders are compared by their clamp mode only.
     NIFBuilder effectBuilder;
     effectBuilder.addEffectShape("Glow", "textures\\fx.dds");
-    effectBuilder.save(dataDir() / L"meshes\\a\\effect.nif");
+    effectBuilder.save(dataDir() / L"meshes/a/effect.nif");
     m_pgd->populateFileMap(false, false);
     PGMeshPermutationTracker effectTracker(L"meshes\\a\\effect.nif");
     effectTracker.load();
@@ -434,7 +438,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     NIFBuilder builder;
     builder.addParticleSystem("Particles");
     builder.addShape("Shape", stoneTextures());
-    builder.save(dataDir() / L"meshes\\a\\particles.nif");
+    builder.save(dataDir() / L"meshes/a/particles.nif");
     m_pgd->populateFileMap(false, false);
 
     PGMeshPermutationTracker tracker(L"meshes\\a\\particles.nif");
@@ -458,7 +462,8 @@ TEST_F(PGMeshPermutationTrackerTest,
 
     // Saving sorts the blocks, which puts the shape in front of the particle system. The corrections map the original
     // 3D indices to where the objects ended up in the saved file.
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / results[0].meshPath), false);
+    const auto saved
+        = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(results[0].meshPath)), false);
     std::vector<nifly::NiObject*> tree;
     saved.GetTree(tree);
     std::unordered_map<std::string, int> savedIndices;
@@ -475,7 +480,7 @@ TEST_F(PGMeshPermutationTrackerTest,
 TEST_F(PGMeshPermutationTrackerTest,
        SaveRefusesToOverwriteAnExistingOutput)
 {
-    TestUtil::writeFile(outDir() / meshPath, "already here");
+    TestUtil::writeFile(outDir() / PGGamePath::toNative(meshPath), "already here");
 
     PGMeshPermutationTracker tracker(meshPath);
     tracker.load();
@@ -619,7 +624,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes();
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     EXPECT_NEAR(saved.GetShapes().at(0)->GetBounds().center.x, 500, 1e-3F);
 }
 
@@ -640,7 +645,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes(true, false);
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     ASSERT_EQ(saved.GetShapes().size(), 2U);
     for (auto* const shape : saved.GetShapes()) {
         const float expectedCenter = shape->name.get() == "Ignored" ? 500 : 0.5F;
@@ -662,7 +667,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     waitForFiles();
 
     // The shape is a unit quad, so the sphere is centered on the quad and goes through its corners.
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     const auto bounds = saved.GetShapes().at(0)->GetBounds();
     EXPECT_NEAR(bounds.center.x, 0.5F, 1e-3F);
     EXPECT_NEAR(bounds.center.y, 0.5F, 1e-3F);
@@ -684,7 +689,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes(true, false);
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     const auto bounds = saved.GetShapes().at(0)->GetBounds();
     EXPECT_NEAR(bounds.center.x, 0.3F, 1e-3F);
     EXPECT_NEAR(bounds.radius, 0.87F, 1e-3F);
@@ -703,7 +708,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes(true, false);
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     EXPECT_NEAR(saved.GetShapes().at(0)->GetBounds().radius, std::sqrt(0.5F), 1e-3F);
 }
 
@@ -721,7 +726,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes(true, false);
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     const auto bounds = saved.GetShapes().at(0)->GetBounds();
     EXPECT_NEAR(bounds.center.x, 0.5F, 1e-3F);
     EXPECT_NEAR(bounds.radius, std::sqrt(0.5F), 1e-3F);
@@ -743,7 +748,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     tracker.saveMeshes(true, false);
     waitForFiles();
 
-    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / meshPath));
+    const auto saved = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(meshPath)));
     const auto bounds = saved.GetShapes().at(0)->GetBounds();
     EXPECT_NEAR(bounds.center.x, 5.0F, 1e-3F);
     EXPECT_NEAR(bounds.center.y, 4.5F, 1e-3F);
@@ -831,7 +836,7 @@ TEST_F(PGMeshPermutationTrackerTest,
 TEST_F(PGMeshPermutationTrackerTest,
        BytesConstructorNeedsNoFileMap)
 {
-    const auto bytes = FileUtil::fileBytes(dataDir() / meshPath);
+    const auto bytes = FileUtil::fileBytes(dataDir() / PGGamePath::toNative(meshPath));
 
     // No file map lookup is made.
     PGGlobals::setPGD(nullptr);
@@ -848,7 +853,7 @@ TEST_F(PGMeshPermutationTrackerTest,
 TEST_F(PGMeshPermutationTrackerTest,
        SerializeMeshesReturnsTheOutputsWithoutWriting)
 {
-    PGMeshPermutationTracker tracker(meshPath, FileUtil::fileBytes(dataDir() / meshPath));
+    PGMeshPermutationTracker tracker(meshPath, FileUtil::fileBytes(dataDir() / PGGamePath::toNative(meshPath)));
     stageWithTexture(tracker, "textures\\a\\patched.dds");
     EXPECT_EQ(tracker.commitMesh(s_useA, false, { }, { 0, 1 }), CommitResult::Added);
     stageWithTexture(tracker, "textures\\a\\other.dds");
@@ -870,7 +875,7 @@ TEST_F(PGMeshPermutationTrackerTest,
     EXPECT_EQ(outputs[0].blockKinds, outputs[1].blockKinds);
 
     // Nothing reached the output folder or the file map.
-    EXPECT_FALSE(std::filesystem::exists(outDir() / meshPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(meshPath)));
     EXPECT_FALSE(m_pgd->isGenerated(meshPath));
 
     // The bytes are the saved mesh.

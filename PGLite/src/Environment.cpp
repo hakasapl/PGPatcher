@@ -565,32 +565,25 @@ void Environment::registerPatchers(const PGParams& params,
     }
 
     // The transform and Fix SSS register textures with their hooks, and the runtime generates those the first time a
-    // patched mesh needs them (TextureGenerator). A hook whose shader cannot be created leaves its patcher off, where
-    // the offline program refuses to run (DESIGN.md section 7).
+    // patched mesh needs them (TextureGenerator).
     if (params.shaderTransforms.isParallaxToCMEnabled) {
         if (!params.shaderPatcher.isParallaxEnabled || !params.shaderPatcher.isComplexMaterialEnabled) {
             // The menu and the offline launcher refuse this combination (PGParams::validate); an edited settings.json
             // gets the patchers it names and no transform, which would fail on every parallax match.
             Logger::error("The parallax to complex material transform needs the parallax and the complex material "
                           "patchers, the transform is off");
-        } else if (PatcherTextureHookConvertToCM::initShader()) {
+        } else {
             meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
                 = { PatcherMeshShaderTransformParallaxToCM::toShader(),
                     PatcherMeshShaderTransformParallaxToCM::factory() };
             PatcherMeshShaderTransformParallaxToCM::loadOptions(!ini.shouldForceAlwaysCM);
-        } else {
-            Logger::error("The parallax to complex material shader could not be created, the transform is off");
         }
     }
 
     if (params.postPatcher.disablePrePatchedMaterials)
         meshPatchers.postPatchers.emplace_back(PatcherMeshPostRestoreDefaultShaders::factory());
-    if (params.postPatcher.isFixSSSEnabled) {
-        if (PatcherTextureHookFixSSS::initShader())
-            meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-        else
-            Logger::error("The subsurface scattering shader could not be created, Fix SSS is off");
-    }
+    if (params.postPatcher.isFixSSSEnabled)
+        meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
     if (params.postPatcher.isHairFlowMapEnabled)
         meshPatchers.postPatchers.emplace_back(PatcherMeshPostHairFlowMap::factory());
 

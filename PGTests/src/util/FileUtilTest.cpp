@@ -11,7 +11,6 @@
 #include <set>
 #include <string>
 #include <vector>
-#include <windows.h>
 
 namespace {
 
@@ -106,7 +105,7 @@ TEST(FileUtilTest,
     const nlohmann::json json = { { "a", 1 } };
     // The folder does not exist, so the file cannot be opened. The callers (configuration saving, output JSONs) rely
     // on the throw to report the failure.
-    EXPECT_THROW(FileUtil::saveJSON(dir / L"missing\\folder\\out.json", json, true), std::filesystem::filesystem_error);
+    EXPECT_THROW(FileUtil::saveJSON(dir / L"missing/folder/out.json", json, true), std::filesystem::filesystem_error);
     EXPECT_FALSE(std::filesystem::exists(dir / L"missing"));
 }
 
@@ -116,9 +115,9 @@ TEST(FileUtilTest,
     const TestUtil::TempDir dir;
     TestUtil::writeFile(dir / L"file.txt", "12345");
     TestUtil::writeFile(dir / L"hidden.txt", "x");
-    ASSERT_TRUE(SetFileAttributesW((dir / L"hidden.txt").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(dir / L"hidden.txt"));
     std::filesystem::create_directories(dir / L"folder");
-    TestUtil::writeFile(dir / L"folder\\nested.txt", "x");
+    TestUtil::writeFile(dir / L"folder/nested.txt", "x");
 
     const auto entries = FileUtil::listDirectory(dir.path());
     ASSERT_EQ(entries.size(), 3U);
@@ -171,7 +170,7 @@ TEST(FileUtilTest,
 {
     const TestUtil::TempDir dir;
     std::filesystem::create_directories(dir / L"target");
-    TestUtil::writeFile(dir / L"target\\inner.txt", "x");
+    TestUtil::writeFile(dir / L"target/inner.txt", "x");
     if (!TestUtil::createJunction(dir / L"link", dir / L"target"))
         GTEST_SKIP() << "junctions cannot be created here";
 
@@ -192,8 +191,8 @@ TEST(FileUtilTest,
      WalkDirectoryVisitsEverythingWithRelativePaths)
 {
     const TestUtil::TempDir dir;
-    TestUtil::writeFile(dir / L"a\\b\\c.txt", "x");
-    TestUtil::writeFile(dir / L"a\\d.txt", "x");
+    TestUtil::writeFile(dir / L"a/b/c.txt", "x");
+    TestUtil::writeFile(dir / L"a/d.txt", "x");
     TestUtil::writeFile(dir / L"e.txt", "x");
 
     std::set<std::wstring> visited;
@@ -213,8 +212,8 @@ TEST(FileUtilTest,
      WalkDirectoryOnlyDescendsWhenTheVisitorAllowsIt)
 {
     const TestUtil::TempDir dir;
-    TestUtil::writeFile(dir / L"a\\b\\c.txt", "x");
-    TestUtil::writeFile(dir / L"keep\\k.txt", "x");
+    TestUtil::writeFile(dir / L"a/b/c.txt", "x");
+    TestUtil::writeFile(dir / L"keep/k.txt", "x");
     TestUtil::writeFile(dir / L"e.txt", "x");
 
     std::set<std::wstring> visited;
@@ -230,7 +229,7 @@ TEST(FileUtilTest,
      WalkDirectoryDoesNotFollowJunctions)
 {
     const TestUtil::TempDir dir;
-    TestUtil::writeFile(dir / L"target\\inner.txt", "x");
+    TestUtil::writeFile(dir / L"target/inner.txt", "x");
     if (!TestUtil::createJunction(dir / L"link", dir / L"target"))
         GTEST_SKIP() << "junctions cannot be created here";
 

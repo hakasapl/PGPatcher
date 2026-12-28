@@ -30,9 +30,6 @@
     },
     {
       "name": "directxtex",
-      "features": [
-        "dx11"
-      ],
       "version>=": "2024-06-04"
     },
     {
@@ -50,20 +47,27 @@
     {
       "name": "rsm-bsa",
       "features": [
-        "xmem"
+        {
+          "name": "xmem",
+          "platform": "windows"
+        }
       ],
       "version>=": "4.1.0"
     },
     {
       "name": "spdlog",
       "features": [
-        "wchar"
+        {
+          "name": "wchar",
+          "platform": "windows"
+        }
       ],
       "version>=": "1.15.0#1"
     },
     {
       "name": "wxwidgets",
-      "version>=": "3.3.1#1"
+      "version>=": "3.3.1#1",
+      "platform": "windows"
     },
     {
       "name": "flatbuffers",

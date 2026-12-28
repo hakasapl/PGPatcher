@@ -1,7 +1,12 @@
-#include "PGD3D.hpp"
+#include "PGConfig.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
+#include "PGModManager.hpp"
 #include "PGPatcher.hpp"
+#include "PGRun.hpp"
+#include "PGTextures.hpp"
+#include "PGTranslation.hpp"
+#include "common/BethesdaGame.hpp"
 #include "patchers/PatcherMeshGlobalParticleLightsToLP.hpp"
 #include "patchers/PatcherMeshPostFixSSS.hpp"
 #include "patchers/PatcherMeshPostHairFlowMap.hpp"
@@ -19,6 +24,7 @@
 #include "patchers/base/PatcherUtil.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "util/ExceptionHandler.hpp"
+#include "util/Logger.hpp"
 #include "util/StringUtil.hpp"
 
 #include "NifFile.hpp"
@@ -44,11 +50,15 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace {
 std::filesystem::path executablePath()
 {
+#ifdef _WIN32
     std::array<wchar_t, MAX_PATH> buffer { };
     if (!GetModuleFileNameW(nullptr, buffer.data(), MAX_PATH)) {
         std::cerr << "Error getting executable path: " << GetLastError() << "\n";
@@ -56,6 +66,14 @@ std::filesystem::path executablePath()
     }
 
     std::filesystem::path outPath = std::filesystem::path(buffer.data());
+#else
+    std::error_code error;
+    std::filesystem::path outPath = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error) {
+        std::cerr << "Error getting executable path: " << error.message() << "\n";
+        exit(1);
+    }
+#endif
 
     if (std::filesystem::exists(outPath))
         return outPath;
@@ -66,8 +84,10 @@ std::filesystem::path executablePath()
     return { };
 }
 
-void configureDotnetLibDirectory(const std::filesystem::path& exeDir)
+// Outside Windows the libraries' rpath finds dotnetlib
+void configureDotnetLibDirectory([[maybe_unused]] const std::filesystem::path& exeDir)
 {
+#ifdef _WIN32
     const auto libDir = exeDir / "dotnetlib";
     if (!std::filesystem::exists(libDir))
         return;
@@ -81,6 +101,7 @@ void configureDotnetLibDirectory(const std::filesystem::path& exeDir)
         std::cerr << "Failed to add dotnetlib directory to DLL search path.\n";
         exit(1);
     }
+#endif
 }
 
 struct PGToolsCLIArgs {
@@ -96,6 +117,16 @@ struct PGToolsCLIArgs {
         bool mapTexturesFromMeshes = false;
         bool highMem = false;
     } patch;
+
+    struct Run {
+        CLI::App* subCommand = nullptr;
+        std::filesystem::path cfgDir;
+        std::filesystem::path logDir;
+        std::filesystem::path appDataDir;
+        std::filesystem::path documentsDir;
+        bool update = false;
+        PGRun::Options options;
+    } run;
 
     struct GenDiffBlocks {
         CLI::App* subCommand = nullptr;
@@ -301,6 +332,89 @@ bool runGenDiffBlocks(const PGToolsCLIArgs::GenDiffBlocks& args)
  * @param args Parsed arguments
  * @return Exit code of the process
  */
+// Step progress is left to the task trackers' own log lines
+class LogRunProgress : public PGRunProgress {
+public:
+    void setMainLabel(const std::string& key) override
+    {
+        if (!key.empty())
+            Logger::info("{}", PGTranslation::tr(key));
+    }
+
+    void setStepLabel(const std::string& key) override
+    {
+        if (!key.empty())
+            Logger::info("{}", PGTranslation::tr(key));
+    }
+
+    void setMainProgress(int /*done*/,
+                         int /*total*/) override
+    {
+    }
+
+    void setStepProgress(int /*done*/,
+                         int /*total*/,
+                         bool /*shouldAddToLabel*/) override
+    {
+    }
+};
+
+int runPatcher(const PGToolsCLIArgs& args,
+               const std::filesystem::path& exePath)
+{
+    const auto& run = args.run;
+    PGConfig::loadStatics(exePath,
+                          run.cfgDir.empty() ? std::filesystem::path() : std::filesystem::absolute(run.cfgDir));
+    auto pgc = PGConfig();
+    pgc.loadConfig();
+    PGTranslation::init(exePath / "translations", pgc.uiLanguage());
+
+    auto params = pgc.params();
+    // The DynDOLOD files are only generated for PBR
+    if (!params.shaderPatcher.isTruePBREnabled)
+        params.processing.isPGLiteMode = false;
+    PGConfig::resolveRelativePaths(params);
+
+    std::vector<std::string> errors;
+    const auto appDataDir = run.appDataDir.empty() ? run.appDataDir : std::filesystem::absolute(run.appDataDir);
+    const auto documentsDir = run.documentsDir.empty() ? run.documentsDir : std::filesystem::absolute(run.documentsDir);
+    if (!PGConfig::validateParams(params, errors, appDataDir)) {
+        std::cerr << "Configuration is invalid:\n";
+        for (const auto& error : errors)
+            std::cerr << "- " << error << "\n";
+        return 1;
+    }
+
+    const auto logDir = run.logDir.empty() ? exePath / "log" : std::filesystem::absolute(run.logDir);
+    PGRun::initLogger(logDir / "PGPatcher.log",
+                      params.processing.enableDebugLogging || args.verbosity >= 1,
+                      params.processing.enableTraceLogging || args.verbosity >= 2);
+    Logger::info("Welcome to PGPatcher version {}!", PG_FULL_VERSION);
+
+    auto bg = BethesdaGame(params.game.type, params.game.dir, appDataDir, documentsDir);
+    PGGlobals::setBG(&bg);
+    auto pgmm = PGModManager(params.modManager.type);
+    PGGlobals::setPGMM(&pgmm);
+    auto pgd = PGDirectory(&bg, params.output.dir);
+    PGGlobals::setPGD(&pgd);
+    auto pgTextures = PGTextures();
+    PGGlobals::setPGTextures(&pgTextures);
+
+    const auto startTime = std::chrono::high_resolution_clock::now();
+    LogRunProgress progress;
+    if (!PGRun::prepare(run.options, params, run.update, exePath, progress))
+        return 1;
+
+    PGRun::patch(run.options, params, exePath, progress);
+    if (ExceptionHandler::hasException())
+        return 1;
+
+    const auto timeTaken
+        = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::high_resolution_clock::now() - startTime);
+    Logger::info("PGPatcher took {} seconds to complete", timeTaken.count());
+    return 0;
+}
+
 int mainRunner(PGToolsCLIArgs& args)
 {
     // Welcome Message.
@@ -317,6 +431,9 @@ int mainRunner(PGToolsCLIArgs& args)
     ExceptionHandler::setMainThread();
     ExceptionHandler::setTaskGuard(ExceptionHandler::cppTraceGuard);
 
+    if (args.run.subCommand->parsed())
+        return runPatcher(args, exePath);
+
     // Check if gendiffblocks subcommand was used.
     if (args.genDiffBlocks.subCommand->parsed())
         return runGenDiffBlocks(args.genDiffBlocks) ? 0 : 1;
@@ -332,15 +449,8 @@ int mainRunner(PGToolsCLIArgs& args)
 
         auto pgd = PGDirectory(args.patch.source, args.patch.output);
         PGGlobals::setPGD(&pgd);
-        auto pgd3D = PGD3D();
-        PGGlobals::setPGD3D(&pgd3D);
-
-        // Check if GPU needs to be initialized.
-        if (!pgd3D.initGPU())
-            spdlog::critical("Failed to initialize GPU. Exiting.");
-
-        if (!pgd3D.initShaders())
-            spdlog::critical("Failed to initialize internal shaders. Exiting.");
+        auto pgTextures = PGTextures();
+        PGGlobals::setPGTextures(&pgTextures);
 
         // Create output directory.
         try {
@@ -423,26 +533,19 @@ int mainRunner(PGToolsCLIArgs& args)
             meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
                 = { PatcherMeshShaderTransformParallaxToCM::toShader(),
                     PatcherMeshShaderTransformParallaxToCM::factory() };
-
-            PatcherTextureHookConvertToCM::initShader();
         }
         if (patcherDefs.contains("particlelightstolp"))
             meshPatchers.globalPatchers.emplace_back(PatcherMeshGlobalParticleLightsToLP::factory());
 
         if (patcherDefs.contains("restoredefaultshaders"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostRestoreDefaultShaders::factory());
-        if (patcherDefs.contains("fixsss")) {
+        if (patcherDefs.contains("fixsss"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-
-            PatcherTextureHookFixSSS::initShader();
-        }
         if (patcherDefs.contains("hairflowmap"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostHairFlowMap::factory());
 
         PatcherUtil::PatcherTextureSet texPatchers;
         if (patcherDefs.contains("converttohdr")) {
-            PatcherTextureGlobalConvertToHDR::initShader();
-
             texPatchers.globalPatchers.emplace_back(PatcherTextureGlobalConvertToHDR::factory());
             PatcherTextureGlobalConvertToHDR::loadOptions(patcherDefs["converttohdr"]);
         }
@@ -515,6 +618,35 @@ void addArguments(CLI::App& app,
         ->default_str("ParallaxGen_Output");
     args.patch.subCommand->add_flag("--high-mem", args.patch.highMem, "High memory usage mode (default: false)");
 
+    auto& run = args.run;
+    run.subCommand = app.add_subcommand(
+        "run", "Run PGPatcher over the load order with its saved settings, without its user interface");
+    run.subCommand->add_option(
+        "--cfg", run.cfgDir, "Folder of settings.json and modrules.json (default: cfg beside pgtools)");
+    run.subCommand->add_option("--log", run.logDir, "Folder of PGPatcher.log (default: log beside pgtools)");
+    run.subCommand->add_option(
+        "--appdata", run.appDataDir, "Folder of the game's plugins.txt (default: the system's, none outside Windows)");
+    run.subCommand->add_option("--documents",
+                               run.documentsDir,
+                               "Folder of the game's INI files (default: the system's, none outside Windows)");
+    run.subCommand->add_flag(
+        "--update", run.update, "Update the previous output in the output location instead of regenerating it");
+    run.subCommand->add_flag("--consider-allmeshes",
+                             run.options.considerAllMeshes,
+                             "Consider all meshes, even those not in plugins, for patching");
+    run.subCommand->add_flag("--ignore-mo2vfscheck", run.options.ignoreMO2Check, "Ignore MO2 VFS check");
+    run.subCommand->add_flag(
+        "--disable-dyncubemap", run.options.disableDynCubemap, "Do not apply dynamic cubemap to any Complex Material");
+    run.subCommand->add_flag("--force-always-cm",
+                             run.options.forceAlwaysCM,
+                             "If upgrade to CM patcher is enabled, everything will be upgraded to CM no matter what");
+    run.subCommand->add_flag("--exclude-facegens", run.options.excludeFacegens, "Do not patch facegen meshes");
+    auto* const esmAllFlag = run.subCommand->add_flag(
+        "--esm-all", run.options.esmAll, "ESM flag all output plugins, not just PGPatcher.esp");
+    auto* const noEsmFlag = run.subCommand->add_flag("--no-esm", run.options.noEsm, "Do not ESM flag PGPatcher.esp");
+    esmAllFlag->excludes(noEsmFlag);
+    noEsmFlag->excludes(esmAllFlag);
+
     args.genDiffBlocks.subCommand = app.add_subcommand("gendiffblocks",
                                                        "Record the stock state of pre-patched meshes in PG_STOCK extra "
                                                        "data blocks, so that PGPatcher can patch them from stock");
@@ -540,7 +672,9 @@ int main(int argC,
     std::cin.get();
 #endif
 
+#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+#endif
 
     const auto exePath = executablePath().parent_path();
     configureDotnetLibDirectory(exePath);

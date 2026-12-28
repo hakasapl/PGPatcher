@@ -214,7 +214,7 @@ bool PatcherMeshPostHairFlowMap::applyPatch(PGTypes::TextureSet& slots,
     // Use first match, there shouldn't be more than 1 for this case anyway.
     const auto& foundMatch = foundMatches[0];
     // Set the flow map texture slot.
-    slots[static_cast<int>(PGEnums::TextureSlots::Backlight)] = foundMatch.path;
+    slots[static_cast<int>(PGEnums::TextureSlots::Backlight)] = foundMatch.path.wstring();
 
     // Set the back lighting flag.
     PGNIFUtil::setShaderFlag(nifShaderBSLSP, nifly::SLSF2_BACK_LIGHTING);

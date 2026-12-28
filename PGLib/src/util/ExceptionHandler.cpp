@@ -3,18 +3,21 @@
 #include "util/Logger.hpp"
 
 #include <atomic>
+#include <cpptrace/utils.hpp>
 #include <exception>
 #include <functional>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <typeinfo>
 
 // Statics.
 std::thread::id ExceptionHandler::s_mainThreadId;
 std::atomic<bool> ExceptionHandler::s_exceptionThrown { false };
 std::mutex ExceptionHandler::s_exceptionMutex;
-std::exception ExceptionHandler::s_exception;
+std::string ExceptionHandler::s_exceptionType;
+std::string ExceptionHandler::s_exceptionMessage;
 std::string ExceptionHandler::s_exceptionStackTrace;
 std::atomic<ExceptionHandler::TaskGuard> ExceptionHandler::s_taskGuard { nullptr };
 
@@ -31,8 +34,8 @@ void ExceptionHandler::throwExceptionOnMainThread()
         Logger::critical(
             "An unhandled exception occurred. Please provide your full log in the bug report.\nException type: "
             "\"{}\" / Message: \"{}\"\n{}",
-            typeid(s_exception).name(),
-            s_exception.what(),
+            s_exceptionType,
+            s_exceptionMessage,
             s_exceptionStackTrace);
     }
 }
@@ -42,7 +45,8 @@ void ExceptionHandler::setException(const std::exception& e,
 {
     const std::scoped_lock lock(s_exceptionMutex);
     if (!s_exceptionThrown.load()) {
-        s_exception = e;
+        s_exceptionType = cpptrace::demangle(typeid(e).name());
+        s_exceptionMessage = e.what();
         s_exceptionStackTrace = stackTrace;
         s_exceptionThrown.store(true);
     }
@@ -53,7 +57,8 @@ bool ExceptionHandler::hasException() { return s_exceptionThrown.load(); }
 void ExceptionHandler::reset()
 {
     const std::scoped_lock lock(s_exceptionMutex);
-    s_exception = std::exception();
+    s_exceptionType.clear();
+    s_exceptionMessage.clear();
     s_exceptionStackTrace.clear();
     s_exceptionThrown.store(false);
 }

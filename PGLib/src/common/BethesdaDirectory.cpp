@@ -1,5 +1,8 @@
 #include "common/BethesdaDirectory.hpp"
 
+#include "pgutil/PGGamePath.hpp"
+#include "util/Platform.hpp"
+
 #include "common/BethesdaGame.hpp"
 #include "util/ContainerUtil.hpp"
 #include "util/FileUtil.hpp"
@@ -25,15 +28,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <fileapi.h>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
-#include <minwindef.h>
 #include <mutex>
 #include <shared_mutex>
-#include <shlwapi.h>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -41,7 +41,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <winnt.h>
 
 BethesdaDirectory::BethesdaDirectory(BethesdaGame* bg,
                                      std::unordered_set<std::filesystem::path> foldersToMap,
@@ -97,14 +96,14 @@ const std::vector<std::wstring>& BethesdaDirectory::extensionBlocklist()
 bool BethesdaDirectory::checkGlob(const std::wstring& str,
                                   const std::vector<std::wstring>& globList)
 {
-    // Convert wstring vector to LPCWSTR vector.
-    std::vector<LPCWSTR> globListCstr = convertWStringToLPCWSTRVector(globList);
+    // Convert wstring vector to const wchar_t* vector.
+    std::vector<const wchar_t*> globListCstr = convertWStringToLPCWSTRVector(globList);
 
-    // Convert wstring to LPCWSTR.
-    LPCWSTR strCstr = str.c_str();
+    // Convert wstring to const wchar_t*.
+    const wchar_t* strCstr = str.c_str();
 
     // Check if string matches any glob.
-    return std::ranges::any_of(globListCstr, [&](LPCWSTR glob) { return PathMatchSpecW(strCstr, glob); });
+    return std::ranges::any_of(globListCstr, [&](const wchar_t* glob) { return Platform::matchesGlob(strCstr, glob); });
 }
 
 void BethesdaDirectory::populateFileMap(bool includeBSAs,
@@ -171,11 +170,7 @@ std::vector<std::byte> BethesdaDirectory::file(const std::filesystem::path& relP
     std::vector<std::byte> outFileBytes;
     const std::shared_ptr<BSAFile> bsaStruct = file.bsaFile;
     if (!bsaStruct) {
-        std::filesystem::path filePath;
-        if (file.isGenerated)
-            filePath = m_generatedDir / relPath;
-        else
-            filePath = m_dataDir / relPath;
+        const std::filesystem::path filePath = file.isGenerated ? generatedFilePath(relPath) : file.diskPath;
 
         outFileBytes = FileUtil::fileBytes(filePath);
     } else {
@@ -185,8 +180,8 @@ std::vector<std::byte> BethesdaDirectory::file(const std::filesystem::path& relP
         const bsa::tes4::version& bsaVersion = bsaStruct->version;
         const bsa::tes4::archive& bsaObj = bsaStruct->archive;
 
-        std::string parentPath = StringUtil::utf16toASCII(relPath.parent_path().wstring());
-        std::string filename = StringUtil::utf16toASCII(relPath.filename().wstring());
+        std::string parentPath = StringUtil::utf16toASCII(PGGamePath::parent(relPath.wstring()));
+        std::string filename = StringUtil::utf16toASCII(PGGamePath::filename(relPath.wstring()));
 
         const auto& file = bsaObj[parentPath][filename];
         if (file) {
@@ -331,14 +326,19 @@ std::filesystem::path BethesdaDirectory::looseFileFullPath(const std::filesystem
     const BethesdaFile file = fileFromMap(relPath);
 
     if (file.isGenerated)
-        return m_generatedDir / relPath;
+        return generatedFilePath(relPath);
 
-    return m_dataDir / relPath;
+    return file.diskPath.empty() ? m_dataDir / PGGamePath::toNative(relPath) : file.diskPath;
 }
 
 std::filesystem::path BethesdaDirectory::dataPath() const { return m_dataDir; }
 
 std::filesystem::path BethesdaDirectory::generatedPath() const { return m_generatedDir; }
+
+std::filesystem::path BethesdaDirectory::generatedFilePath(const std::filesystem::path& relPath) const
+{
+    return m_generatedDir / PGGamePath::toNative(relPath);
+}
 
 void BethesdaDirectory::addBSAFilesToMap()
 {
@@ -370,7 +370,8 @@ void BethesdaDirectory::addLooseFilesToMap()
                 return;
 
             const std::filesystem::path relativePath = boost::to_lower_copy(file.relPath);
-            updateFileMap(relativePath, nullptr, false, file.mtime, file.size);
+            updateFileMap(
+                relativePath, nullptr, false, file.mtime, file.size, m_dataDir / PGGamePath::toNative(file.relPath));
         });
         return;
     }
@@ -383,27 +384,27 @@ void BethesdaDirectory::addLooseFilesToMap()
             return;
 
         const std::filesystem::path relativePath = boost::to_lower_copy(relPath);
-        updateFileMap(relativePath, nullptr, false, entry.mtime, entry.size);
+        updateFileMap(relativePath, nullptr, false, entry.mtime, entry.size, m_dataDir / PGGamePath::toNative(relPath));
     };
 
-    // Map top level folder (not recursive).
+    // Map the top level files and walk the folders to map, matched by name in any case.
+    std::vector<std::wstring> foldersToWalk;
     for (const auto& entry : FileUtil::listDirectory(m_dataDir, true)) {
-        if ((m_shouldSkipHiddenFiles && isHidden(entry)) || entry.isDirectory)
+        if (entry.isDirectory) {
+            if (m_foldersToMap.contains(StringUtil::toLowerASCIIFast(entry.name)))
+                foldersToWalk.push_back(entry.name);
+            continue;
+        }
+        if (m_shouldSkipHiddenFiles && isHidden(entry))
             continue;
 
         addEntry(entry.name, entry);
     }
 
-    // Loop through each folder to map.
-    for (const auto& folder : m_foldersToMap) {
-        // Check if folder exists.
-        const auto curCheckFolder = m_dataDir / folder;
-        if (!std::filesystem::exists(curCheckFolder))
-            continue;
-
-        const std::wstring folderPrefix = (folder / L"").wstring();
+    for (const auto& folder : foldersToWalk) {
+        const std::wstring folderPrefix = folder + L'\\';
         FileUtil::walkDirectory(
-            curCheckFolder,
+            m_dataDir / folder,
             [this, &addEntry, &folderPrefix](const std::wstring& relPath, const FileUtil::DirectoryEntry& entry) {
                 if (m_shouldSkipHiddenFiles && isHidden(entry)) {
                     // If it's a directory, don't recurse into it.
@@ -474,9 +475,11 @@ void BethesdaDirectory::addBSAToFileMap(const std::wstring& bsaName)
             bool isFolderMapped = false;
             std::wstring folderPrefix;
             if (isFolderAscii) {
-                folderName = std::wstring(folderNameRaw.begin(), folderNameRaw.end());
-                isFolderMapped = !folderName.empty() && m_foldersToMap.contains(folderName.begin()->wstring());
-                folderPrefix = StringUtil::toLowerASCIIFast((folderName / L"").wstring());
+                const std::wstring folder(folderNameRaw.begin(), folderNameRaw.end());
+                folderName = folder;
+                const std::wstring topFolder = folder.substr(0, folder.find(L'\\'));
+                isFolderMapped = !topFolder.empty() && m_foldersToMap.contains(topFolder);
+                folderPrefix = StringUtil::toLowerASCIIFast(folder + L'\\');
             }
 
             // Loop through files in folder.
@@ -776,7 +779,8 @@ void BethesdaDirectory::updateFileMap(const std::filesystem::path& filePath,
                                       std::shared_ptr<BethesdaDirectory::BSAFile> bsaFile,
                                       const bool& isGenerated,
                                       const int64_t& mtime,
-                                      const uint64_t& size)
+                                      const uint64_t& size,
+                                      const std::filesystem::path& diskPath)
 {
     // const filesystem::path lowerPath = getAsciiPathLower(filePath);
 
@@ -785,8 +789,12 @@ void BethesdaDirectory::updateFileMap(const std::filesystem::path& filePath,
 
     const std::unique_lock lock(m_fileMapMutex);
 
-    const BethesdaFile newBFile
-        = { .path = filePath, .bsaFile = std::move(bsaFile), .isGenerated = isGenerated, .mtime = mtime, .size = size };
+    const BethesdaFile newBFile = { .path = filePath,
+                                    .bsaFile = std::move(bsaFile),
+                                    .isGenerated = isGenerated,
+                                    .mtime = mtime,
+                                    .size = size,
+                                    .diskPath = diskPath };
 
     const auto [it, isNew] = m_fileMap.try_emplace(filePath, newBFile);
     if (isNew)
@@ -819,26 +827,26 @@ bool BethesdaDirectory::isFileInBSA(const std::filesystem::path& file,
     return false;
 }
 
-std::vector<LPCWSTR> BethesdaDirectory::convertWStringToLPCWSTRVector(const std::vector<std::wstring>& original)
+std::vector<const wchar_t*> BethesdaDirectory::convertWStringToLPCWSTRVector(const std::vector<std::wstring>& original)
 {
-    std::vector<LPCWSTR> output(original.size());
+    std::vector<const wchar_t*> output(original.size());
     for (size_t i = 0; i < original.size(); i++)
         output[i] = original[i].c_str();
 
     return output;
 }
 
-bool BethesdaDirectory::checkGlob(const LPCWSTR& str,
-                                  LPCWSTR& winningGlob,
-                                  const std::vector<LPCWSTR>& globList)
+bool BethesdaDirectory::checkGlob(const wchar_t* const& str,
+                                  const wchar_t*& winningGlob,
+                                  const std::vector<const wchar_t*>& globList)
 {
-    if (!boost::equals(winningGlob, L"") && PathMatchSpecW(str, winningGlob)) {
+    if (!boost::equals(winningGlob, L"") && Platform::matchesGlob(str, winningGlob)) {
         // No winning glob, check all globs.
         return true;
     }
 
     for (const auto& glob : globList) {
-        if (glob != winningGlob && PathMatchSpecW(str, glob)) {
+        if (glob != winningGlob && Platform::matchesGlob(str, glob)) {
             winningGlob = glob;
             return true;
         }

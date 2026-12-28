@@ -49,13 +49,14 @@ The [Webkit](https://webkit.org/code-style-guidelines/) style is used for all C+
 
 ### Unit Tests
 
-The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests.exe` next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need a GPU or the vanilla Skyrim installation skip when those are not available; set `PG_TEST_SKYRIM_DIR` to point the vanilla tests at another installation.
+The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests` (`pgtests.exe` on Windows) next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need the vanilla Skyrim installation skip when it is not available; set `PG_TEST_SKYRIM_DIR` to point them at another installation.
 
 New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTests/include` build NIFs, DDS textures, BSAs, plugins and a fake game folder on the fly, so tests need no checked in game assets.
 
 ## Environment Setup
 
 1. Install Visual Studio 2022 or Build Tools for Visual Studio 2022 with the `Desktop Development for C++` enabled in the installer.
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), which builds `PGMutagen`
 1. Install [flatbuffers compiler](https://github.com/google/flatbuffers/releases/tag/v25.2.10) version `25.2.10` and ensure `flatc.exe` is in your PATH <- The version is critically important
 1. Install pre-commit from [here](https://pre-commit.com/)
 1. Clone the repo and its submodules `git clone --recursive <YOUR FORK OF PGPATCHER>`
@@ -68,6 +69,20 @@ New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTes
         1. Install [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) for the debugger
         1. Install [clangd](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.vscode-clangd) for the language server
         1. Copy the `.vscode/cmake-kits.json.example` to `.vscode/cmake-kits.json` and change the `visualStudio` field to match your install (find using `Edit User-Local CMake Kits` from the VS Code runner). Set the cmake toolchain file according to your install location. This will ensure VCPKG is hooked.
+
+### Linux
+
+The library, `pgtools`, `PGMutagen` and the tests build on Linux; the GUI (`PG_BUILD_GUI`) and `PGLite` are Windows only.
+
+1. Install GCC or Clang with C++ 20 support, CMake, Ninja, [vcpkg](https://github.com/microsoft/vcpkg) and the .NET 11 SDK.
+1. Configure and build. vcpkg builds `flatc` with the other dependencies, so it needs no separate install, and the `x64-linux` triplet comes from `triplets/`:
+
+    ```sh
+    cmake -S . -B build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-linux
+    cmake --build build/linux
+    ```
+
+The binaries land in `build/linux/bin`, with `PGMutagen` and its .NET runtime in `bin/dotnetlib`, which the binaries find through their rpath.
 
 ## Modules
 
@@ -101,9 +116,9 @@ Utility code that is exclusively for the PG ecosystem.
 
 Generic utility code that can be used anywhere. This code cannot contain any reference to `PG`.
 
-#### `PGD3D`
+#### `PGTextures`
 
-PGD3D is the class responsible for GPU hardware acceleration. It is initialized as an object from `PGPatcher` or `pgtools` and should be treated as a singleton. It makes use of the DirectX11 API and implements several helpers to assist in running compute shaders on the GPU. This is what allows PGPatcher to be very fast at texture processing and reading.
+PGTextures reads DDS textures of the load order, caches their headers, classifies environment masks and transforms textures. It is initialized as an object from `PGPatcher` or `pgtools` and should be treated as a singleton. A transform runs a CPU kernel (`PGTextures::TextureKernel`) over the top mip of a texture, read as linear RGBA the way Direct3D's `Texture2D::Load` reads it, one strip of rows at a time, and builds the output's mip chain with a linear filter. Texture generation runs on the patcher's worker threads, one texture per thread.
 
 #### `PGDirectory`
 
@@ -125,14 +140,18 @@ This is the static class housing the patching code for meshes and textures. The 
 
 This is a static class housing the patching code related to plugins. It hooks into `PGMutagen` directly.
 
+#### `PGConfig` and `PGRun`
+
+`PGConfig` loads and saves the user config jsons (`settings.json`, `modrules.json`) and validates them. `PGRun` is a full PGPatcher run over the load order, its preparation and then its patching, reporting its progress through a `PGRunProgress`. Both `PGPatcher.exe` and `pgtools run` drive their runs with it.
+
 ### PGMutagen
 
 PGMutagen implements a C++ wrapper around a .NET static class which interfaces with the [mutagen](https://github.com/Mutagen-Modding/Mutagen) library, which is the only one of its kind that is still maintained, hence the abnormal interop that had to be built. The [DNNE](https://github.com/AaronRobinsonMSFT/DNNE) library is used to provide native exports from the .NET side. Caution must be used with memory transfer here. If memory is created on the .NET side and passed to the C++ side, the C++ side **must release the memory** otherwise a leak can occur. The [flatbuffers](https://github.com/google/flatbuffers) library is used to wrap this memory in a convenient language-agnostic structure.
 
 ### PGPatcher
 
-This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplicating code between this and  `pgtools` - any duplicate code should instead be implemented in the shared library `PGLib`. As PGPatcher is the only application with a full GUI, you will find all the frontend code here as well. The frontend uses [wxWidgets](https://wxwidgets.org/) which implements winforms. `PGPatcher` also contains code relevant to loading/saving user config jsons, and of course the main runner of the application which hooks heavily into `PGLib`.
+This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplicating code between this and  `pgtools` - any duplicate code should instead be implemented in the shared library `PGLib`. As PGPatcher is the only application with a full GUI, you will find all the frontend code here as well. The frontend uses [wxWidgets](https://wxwidgets.org/) which implements winforms. Its main runner shows the launcher, runs `PGRun` behind the progress window and shows the completion dialog.
 
 ### PGTools
 
-`PGTools` is the CLI only companion application to `PGPatcher`. It is far simpler in implementation and simply runs patchers on a set of files.
+`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`. Outside Windows there are no system folders for the game's `plugins.txt` and INI files, so `run` takes them as `--appdata` and `--documents`.

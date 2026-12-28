@@ -2,29 +2,26 @@
 
 #include "patchers/base/PatcherTextureHook.hpp"
 
-#include <DirectXTex.h>
-#include <d3d11.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <shared_mutex>
 #include <unordered_set>
 #include <vector>
-#include <wrl/client.h>
 
 /**
  * @brief Texture hook patcher that converts parallax height-map textures into
- *        Complex Material (CM) env-mask textures by running a compute shader.
+ *        Complex Material (CM) env-mask textures.
  */
 class PatcherTextureHookConvertToCM : public PatcherTextureHook {
 private:
-    /// @brief The format the shader writes and the format and compression of the output file, which the generator
-    /// signature covers.
-    static constexpr DXGI_FORMAT shaderOutputFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+    /// @brief The revision of the conversion kernel, the format it writes and the format and compression of the
+    /// output file, which the generator signature covers. The revision changes with any change to the kernel's output.
+    static constexpr std::uint32_t kernelRevision = 1;
+    static constexpr DXGI_FORMAT kernelOutputFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     static constexpr DXGI_FORMAT outputFormat = DXGI_FORMAT_BC3_UNORM;
     static constexpr DirectX::TEX_COMPRESS_FLAGS compressFlags = DirectX::TEX_COMPRESS_DEFAULT;
-
-    static inline Microsoft::WRL::ComPtr<ID3D11ComputeShader> s_shader;
 
     static inline std::shared_mutex s_texToProcessMutex;
     static inline std::unordered_set<std::filesystem::path> s_texToProcess;
@@ -60,7 +57,7 @@ public:
     static std::vector<std::filesystem::path> processList();
 
     /**
-     * @brief The signature of the conversion (the shader and the formats), see PatcherTextureHook::signatureOf(). A
+     * @brief The signature of the conversion (the kernel and the formats), see PatcherTextureHook::signatureOf(). A
      * cached output is only valid for the signature it was generated with.
      */
     static std::uint32_t generatorSignature();
@@ -80,13 +77,6 @@ public:
      * @param texPath Path to the source parallax texture.
      */
     static void replayGenerated(const std::filesystem::path& texPath);
-
-    /**
-     * @brief Initializes the DirectX compute shader used for the parallax-to-CM conversion.
-     *
-     * @return true if the shader was successfully initialized; false otherwise.
-     */
-    static bool initShader();
 
     /**
      * @brief Constructs a PatcherTextureHookConvertToCM instance for the given texture.

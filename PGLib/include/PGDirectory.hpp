@@ -9,7 +9,7 @@
 #include "util/TaskQueue.hpp"
 #include "util/TaskTracker.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -24,7 +24,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <winnt.h>
 
 class PGModManager;
 
@@ -119,7 +118,7 @@ public:
     /// classified by its file name suffix. A height map or an environment mask whose JSON (its path with the extension
     /// replaced by .json) holds "disabled": true is left out like a texture set to unknown by a manual texture map,
     /// unless a manual texture map of its own gives its type. Environment masks are then classified as complex material
-    /// textures on the GPU, on a background queue when multithreading (see waitForCMClassification()). Plugin uses of
+    /// textures, on a background queue when multithreading (see waitForCMClassification()). Plugin uses of
     /// the meshes are looked up on another background queue (see waitForMeshMapping()). Requires a populated file map.
     ///
     /// @param nifBlocklist Globs of meshes to skip
@@ -243,7 +242,7 @@ private:
                                                     PGPlugin::MeshUseAttributes>>& meshUses);
 
     /**
-     * @brief Classifies an environment mask on the GPU, stores the result in the update cache and adds the texture to
+     * @brief Classifies an environment mask, stores the result in the update cache and adds the texture to
      * the texture maps. A texture that cannot be processed is logged and left out
      */
     void checkIfCMAddToMap(const std::filesystem::path& texture,
@@ -382,7 +381,7 @@ public:
      * mapFiles() runs, for an editor that changed the key. Disabled, no match uses the texture from now on. Enabled, it
      * is mapped as mapFiles() maps it: a texture that was mapped before with its slot, type and attributes, one its
      * JSON disabled at mapFiles() with the slot and type of its votes, an environment mask through the complex material
-     * classification on the calling thread (on the GPU when no cached classification has it). Not while a patch runs.
+     * classification on the calling thread (decoding it when no cached classification has it). Not while a patch runs.
      *
      * @param texture Relative texture path, as mapFiles() maps it.
      * @param isDisabled true to take the texture out, false to put it back.

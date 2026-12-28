@@ -10,9 +10,13 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace {
+#ifdef _WIN32
 std::filesystem::path executableDir()
 {
     std::array<wchar_t, MAX_PATH> buffer { };
@@ -42,6 +46,7 @@ void configureDotNetLibDirectory(const std::filesystem::path& exeDir)
         exit(1);
     }
 }
+#endif
 
 /**
  * @brief Gives every test a log of its own, so the tests pass in any order and more than once in one process
@@ -61,7 +66,9 @@ public:
 int main(int argc,
          char** argv)
 {
+#ifdef _WIN32
     configureDotNetLibDirectory(executableDir());
+#endif
 
     ::testing::InitGoogleTest(&argc, argv);
 

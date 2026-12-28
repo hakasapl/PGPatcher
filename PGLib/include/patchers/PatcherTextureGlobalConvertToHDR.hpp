@@ -2,14 +2,11 @@
 
 #include "patchers/base/PatcherTextureGlobal.hpp"
 
-#include <DirectXTex.h>
-#include <d3d11.h>
-#include <dxgiformat.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <filesystem>
 #include <string>
 #include <unordered_map>
-#include <wrl/client.h>
 
 /**
  * @class PatcherTextureGlobalConvertToHDR
@@ -20,20 +17,7 @@ private:
     static inline float s_luminanceMult = 1;
     static inline DXGI_FORMAT s_outputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-    static inline Microsoft::WRL::ComPtr<ID3D11ComputeShader> s_shader;
-
-    struct ShaderParams {
-        float luminanceMult;
-    };
-
 public:
-    /**
-     * @brief Initializes the DirectX compute shader used for the HDR conversion.
-     *
-     * @return true if the shader was successfully initialized; false otherwise.
-     */
-    static bool initShader();
-
     /**
      * @brief Get the Factory object
      *

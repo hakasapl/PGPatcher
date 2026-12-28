@@ -18,6 +18,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -68,12 +69,12 @@ protected:
                  L"textures\\a\\hair_n.dds",
                  L"textures\\a\\hair_flow.dds",
              }) {
-            TestUtil::writeFile(dataDir() / texture, "DDS");
+            TestUtil::writeFile(dataDir() / PGGamePath::toNative(texture), "DDS");
         }
 
         m_shape = m_builder.addShape("Stone", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
         m_shader = m_builder.lightingShader(m_shape);
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);

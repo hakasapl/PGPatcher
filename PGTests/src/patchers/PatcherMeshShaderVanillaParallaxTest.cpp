@@ -2,10 +2,10 @@
 
 #include "DDSBuilder.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "patchers/base/PatcherMeshShader.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -16,6 +16,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -43,7 +44,7 @@ PGTypes::TextureSet slots(const std::wstring& diffuse,
 
 /**
  * @brief A data folder with textures of two aspect ratios and their height maps, mapped by the global PGDirectory, with
- * a global PGD3D for the aspect ratio checks (which read texture headers only).
+ * a global PGTextures for the aspect ratio checks (which read texture headers only).
  */
 class PatcherMeshShaderVanillaParallaxTest : public ::testing::Test {
 protected:
@@ -51,7 +52,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     NIFBuilder m_builder;
     nifly::BSTriShape* m_shape = nullptr;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
@@ -69,25 +70,25 @@ protected:
                  L"textures\\a\\alt_p.dds",
                  L"textures\\a\\wide_p.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 64, 64);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 64, 64);
         }
         for (const auto* texture : { L"textures\\a\\wide.dds", L"textures\\a\\wide_n.dds" })
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 128, 64);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 128, 64);
 
         m_shape = m_builder.addShape("Stone", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);
         m_pgd->mapFiles({ }, { }, { }, { }, false);
         m_pgd->waitForMeshMapping();
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
     }
 
     void TearDown() override
     {
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 };

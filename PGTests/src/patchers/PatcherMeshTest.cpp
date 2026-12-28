@@ -17,6 +17,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -83,7 +84,7 @@ protected:
     {
         for (const auto* texture :
              { L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds", L"textures\\a\\stone_p.dds" }) {
-            TestUtil::writeFile(dataDir() / texture, "DDS");
+            TestUtil::writeFile(dataDir() / PGGamePath::toNative(texture), "DDS");
         }
 
         m_shapes.push_back(m_builder.addShape("First", original()));
@@ -94,7 +95,7 @@ protected:
                 = nifly::NiBlockRef<nifly::BSShaderTextureSet>(textureSetBlock(m_shapes[0]));
             m_shapes.push_back(shape);
         }
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);

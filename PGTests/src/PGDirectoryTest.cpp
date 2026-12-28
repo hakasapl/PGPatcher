@@ -4,9 +4,9 @@
 #include "DDSBuilder.hpp"
 #include "FakeGame.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "common/BethesdaGame.hpp"
@@ -16,6 +16,7 @@
 #include "util/Logger.hpp"
 
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 #include <spdlog/common.h>
 
@@ -64,7 +65,7 @@ void writeMesh(const FakeGame& fake,
     auto* shader = builder.lightingShader(builder.addShape("Shape", textures, shaderType));
     shader->shaderFlags1 |= flags1;
     shader->shaderFlags2 |= flags2;
-    builder.save(fake.dataDir() / relPath);
+    builder.save(fake.dataDir() / PGGamePath::toNative(relPath));
 }
 
 /**
@@ -216,7 +217,7 @@ protected:
                           nifly::BSLSP_PARALLAX));
         rockShader->shaderFlags1 |= nifly::SLSF1_PARALLAX;
         archive.addFile("meshes\\vanilla\\rock.nif", rock.bytes());
-        archive.write(m_fake.dataDir() / vanillaArchive);
+        archive.write(m_fake.dataDir() / PGGamePath::toNative(vanillaArchive));
         // A loose height map in a mod folder that is not excluded.
         m_fake.writeDataFile(L"textures\\vanilla\\other_p.dds", "DDS");
 
@@ -393,7 +394,7 @@ TEST_F(PGDirectoryTest,
     EXPECT_FALSE(m_pgd->textureMapConst(TextureSlots::Parallax).contains(L"textures\\vanilla\\rock"));
     EXPECT_FALSE(m_pgd->textureMapConst(TextureSlots::Glow).contains(L"textures\\a\\plain"));
 
-    // Environment masks need the GPU for their classification, which is not available here.
+    // Environment masks need a PGTextures for their classification, which this test does not set.
     EXPECT_EQ(m_pgd->textureType(L"textures\\a\\stone_m.dds"), TextureType::Unknown);
     EXPECT_TRUE(TestLog::contains(spdlog::level::err, "Unable to process texture: textures\\a\\stone_m.dds"));
     // Unless the texture comes from an excluded archive, then it is a plain environment mask.
@@ -595,7 +596,7 @@ protected:
     FakeGame m_fake;
     std::optional<BethesdaGame> m_game;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     std::size_t m_logStart = 0; /** Number of log entries before the last mapAll() */
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
@@ -628,7 +629,7 @@ protected:
         // Two equal complex material textures: transparent, with the environment mask and metalness channels in use.
         for (const auto* texture : { L"textures\\json\\cm_m.dds", L"textures\\json\\cmoff_m.dds" }) {
             TestUtil::DDSBuilder::writeDDS(
-                m_fake.dataDir() / texture, 16, 16, RGBA { .r = 255, .g = 0, .b = 100, .a = 0 });
+                m_fake.dataDir() / PGGamePath::toNative(texture), 16, 16, RGBA { .r = 255, .g = 0, .b = 100, .a = 0 });
         }
 
         for (const auto& [path, content] : std::vector<std::pair<std::wstring, std::string>> {
@@ -691,7 +692,7 @@ protected:
 
     void TearDown() override
     {
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
         ExceptionHandler::reset();
     }
@@ -819,7 +820,7 @@ TEST_F(PGDirectoryTextureJSONTest,
 TEST_F(PGDirectoryTextureJSONTest,
        AnEnvironmentMaskDisabledByItsJSONIsLeftOutBeforeItsCachedClassification)
 {
-    // PGLite's classification cache and the update cache answer for the masks they classified before. No PGD3D is
+    // PGLite's classification cache and the update cache answer for the masks they classified before. No PGTextures is
     // installed, so only a texture rule or an answer from the cache can map a mask here.
     CachedClassificationObserver observer;
     const ScopedObserver scopedObserver(observer);
@@ -853,11 +854,8 @@ TEST_F(PGDirectoryTextureJSONTest,
 TEST_F(PGDirectoryTextureJSONTest,
        AComplexMaterialTextureDisabledByItsJSONIsNotMapped)
 {
-    if (!m_d3d.initGPU() || !m_d3d.initShaders())
-        GTEST_SKIP() << "no Direct3D 11 hardware device";
-
     PGGlobals::setPGD(m_pgd.get());
-    PGGlobals::setPGD3D(&m_d3d);
+    PGGlobals::setPGTextures(&m_textures);
     mapAll();
 
     // The two textures are equal, only the JSON tells them apart.
@@ -875,7 +873,7 @@ TEST_F(PGDirectoryTextureJSONTest,
        AJSONThatCannotBeReadDisablesNothing)
 {
     // A JSON that is gone by the time the textures are classified reads as empty, which is reported like a broken file.
-    std::filesystem::remove(m_fake.dataDir() / L"textures\\json\\off_p.json");
+    std::filesystem::remove(m_fake.dataDir() / L"textures/json/off_p.json");
     mapAll();
 
     EXPECT_TRUE(mapHas(
@@ -970,11 +968,8 @@ TEST_F(PGDirectoryTextureJSONTest,
 TEST_F(PGDirectoryTextureJSONTest,
        AComplexMaterialTextureItsJSONDisabledIsClassifiedWhenEnabled)
 {
-    if (!m_d3d.initGPU() || !m_d3d.initShaders())
-        GTEST_SKIP() << "no Direct3D 11 hardware device";
-
     PGGlobals::setPGD(m_pgd.get());
-    PGGlobals::setPGD3D(&m_d3d);
+    PGGlobals::setPGTextures(&m_textures);
     mapAll();
 
     // Enabled, the environment mask goes through the classification it skipped, which makes it a complex material

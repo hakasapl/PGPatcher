@@ -1,9 +1,9 @@
 #pragma once
 
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGModManager.hpp"
 #include "PGParams.hpp"
+#include "PGTextures.hpp"
 #include "Settings.hpp"
 #include "common/MO2DataFolder.hpp"
 
@@ -54,7 +54,7 @@ public:
 
     /**
      * @brief Builds everything: the mod manager, the file map, the mesh reading pass and the texture maps, the TruePBR
-     * configs, the mod states and the patchers. Needs the GPU of PGGlobals::pgD3D() and the classification cache as
+     * configs, the mod states and the patchers. Needs PGGlobals::pgTextures() and the classification cache as
      * the installed observer.
      *
      * @param cache The classification cache, saved after the classification.

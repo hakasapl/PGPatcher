@@ -50,6 +50,25 @@ TEST(BethesdaGameTest,
 }
 
 TEST(BethesdaGameTest,
+     PluginsFileAndInisAreFoundWhateverTheirCase)
+{
+    const FakeGame fake;
+    fake.addPlugin(L"Mod.esp");
+    std::filesystem::rename(fake.pluginsFile(), fake.appDataDir() / L"Plugins.txt");
+    TestUtil::writeFile(fake.documentsDir() / L"Skyrim.ini", "[Archive]\n");
+    TestUtil::writeFile(fake.documentsDir() / L"SkyrimCustom.ini", "[Archive]\n");
+
+    const BethesdaGame game = fake.game();
+    EXPECT_TRUE(std::filesystem::equivalent(game.pluginsFile(), fake.appDataDir() / L"Plugins.txt"));
+    EXPECT_EQ(game.activePlugins().back(), L"Mod.esp");
+
+    const auto inis = game.iniPaths();
+    EXPECT_TRUE(std::filesystem::equivalent(inis.ini, fake.documentsDir() / L"Skyrim.ini"));
+    EXPECT_TRUE(std::filesystem::equivalent(inis.iniCustom, fake.documentsDir() / L"SkyrimCustom.ini"));
+    EXPECT_EQ(inis.iniPrefs, fake.documentsDir() / L"skyrimprefs.ini");
+}
+
+TEST(BethesdaGameTest,
      ConstructorRejectsInvalidInstalls)
 {
     const FakeGame fake;

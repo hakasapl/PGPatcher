@@ -68,8 +68,8 @@ protected:
 
     void SetUp() override
     {
-        TestUtil::DDSBuilder::writeDDS(m_dir / L"Data\\textures\\a\\stone_p.dds", 16, 16);
-        TestUtil::DDSBuilder::writeDDS(m_dir / L"Data\\textures\\a\\leaf.dds", 16, 16);
+        TestUtil::DDSBuilder::writeDDS(m_dir / L"Data/textures/a/stone_p.dds", 16, 16);
+        TestUtil::DDSBuilder::writeDDS(m_dir / L"Data/textures/a/leaf.dds", 16, 16);
         m_pgd = std::make_unique<PGDirectory>(m_dir / L"Data", m_dir / L"Output");
         m_pgd->populateFileMap(false, false);
         PGGlobals::setPGD(m_pgd.get());

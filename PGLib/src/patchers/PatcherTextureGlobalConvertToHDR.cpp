@@ -1,27 +1,34 @@
 #include "patchers/PatcherTextureGlobalConvertToHDR.hpp"
 
-#include "PGD3D.hpp"
 #include "PGGlobals.hpp"
+#include "PGTextures.hpp"
 #include "patchers/base/PatcherTextureGlobal.hpp"
 
-#include "ConvertToHDR.h"
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
 
-bool PatcherTextureGlobalConvertToHDR::initShader()
+namespace {
+
+PGTextures::TextureKernel luminanceKernel(float luminanceMult)
 {
-    auto* pgd3d = PGGlobals::pgD3D();
-
-    if (s_shader)
-        return true;
-
-    return pgd3d->initShader(PGD3D::ShaderBytecode(g_ConvertToHDR), s_shader);
+    return { .scale = 1,
+             .run = [luminanceMult](std::span<const DirectX::XMFLOAT4A* const> inRows,
+                                    std::span<DirectX::XMFLOAT4A> outRow) {
+                 for (std::size_t x = 0; x < outRow.size(); ++x) {
+                     const auto& pixel = inRows[0][x];
+                     outRow[x] = { pixel.x * luminanceMult, pixel.y * luminanceMult, pixel.z * luminanceMult, pixel.w };
+                 }
+             } };
 }
+
+} // namespace
 
 auto PatcherTextureGlobalConvertToHDR::factory() -> PatcherTextureGlobal::PatcherGlobalFactory
 {
@@ -38,7 +45,7 @@ void PatcherTextureGlobalConvertToHDR::loadOptions(const std::unordered_map<std:
             s_luminanceMult = std::stof(value);
 
         if (option == "output_format")
-            s_outputFormat = PGD3D::dxgiFormatFromString(value);
+            s_outputFormat = PGTextures::dxgiFormatFromString(value);
     }
 }
 
@@ -52,11 +59,8 @@ PatcherTextureGlobalConvertToHDR::PatcherTextureGlobalConvertToHDR(std::filesyst
 
 void PatcherTextureGlobalConvertToHDR::applyPatch(bool& ddsModified)
 {
-    auto* pgd3d = PGGlobals::pgD3D();
-
     DirectX::ScratchImage newDDS;
-    ShaderParams params = { .luminanceMult = s_luminanceMult };
-    if (!pgd3d->applyShaderToTexture(*dds(), newDDS, s_shader, s_outputFormat, 0, 0, &params, sizeof(ShaderParams)))
+    if (!PGTextures::transformTexture(*dds(), newDDS, luminanceKernel(s_luminanceMult), s_outputFormat))
         return;
 
     *dds() = std::move(newDDS);

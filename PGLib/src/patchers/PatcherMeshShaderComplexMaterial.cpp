@@ -119,7 +119,7 @@ bool PatcherMeshShaderComplexMaterial::shouldApply(const PGTypes::TextureSet& ol
                                                    std::vector<PatcherMatch>& matches)
 {
     auto* pgd = PGGlobals::pgd();
-    auto* pgd3d = PGGlobals::pgD3D();
+    auto* pgTextures = PGGlobals::pgTextures();
 
     // The live map of the current directory. It only holds mapped textures: the texture hooks do not add the maps they
     // generate, which are reached through the Parallax to CM transform instead.
@@ -148,9 +148,9 @@ bool PatcherMeshShaderComplexMaterial::shouldApply(const PGTypes::TextureSet& ol
 
     PatcherMatch lastMatch; // Variable to store the match that equals OldSlots[Slot], if found
     for (const auto& match : foundMatches) {
-        if (pgd3d->checkIfAspectRatioMatches(baseMap, match.path)) {
+        if (pgTextures->checkIfAspectRatioMatches(baseMap, match.path)) {
             PatcherMatch curMatch;
-            curMatch.matchedPath = match.path;
+            curMatch.matchedPath = match.path.wstring();
 
             // Get extra metadata and add to match extra data.
             const auto meta = materialMeta(match.path);

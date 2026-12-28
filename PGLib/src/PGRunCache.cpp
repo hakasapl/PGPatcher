@@ -1,11 +1,13 @@
 #include "PGRunCache.hpp"
 
-#include "PGD3D.hpp"
+#include "pgutil/PGGamePath.hpp"
+
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPatcher.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
 #include "patchers/PatcherTextureHookFixSSS.hpp"
@@ -22,7 +24,7 @@
 #include "util/TaskPoolRunner.hpp"
 #include "util/TaskTracker.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <spdlog/common.h>
 
 #include <algorithm>
@@ -1194,7 +1196,7 @@ void PGRunCache::seedTextureMetadata()
         return;
 
     auto* const pgd = PGGlobals::pgd();
-    auto* const pgd3d = PGGlobals::pgD3D();
+    auto* const pgTextures = PGGlobals::pgTextures();
 
     size_t seeded = 0;
     for (const auto& [texture, info] : s_previous->textures) {
@@ -1205,7 +1207,7 @@ void PGRunCache::seedTextureMetadata()
         if (identity.kind == BethesdaDirectory::FileIdentity::Kind::None || identity != info.identity)
             continue;
 
-        pgd3d->seedDDSMetadata(texture, info.meta);
+        pgTextures->seedDDSMetadata(texture, info.meta);
         seeded++;
     }
 
@@ -1243,7 +1245,7 @@ bool PGRunCache::isSafeRelativePath(const std::wstring& relPath)
     if (relPath.empty())
         return false;
 
-    const std::filesystem::path path(relPath);
+    const std::filesystem::path path = PGGamePath::toNative(relPath);
     if (path.has_root_name() || path.has_root_directory()) {
         // Absolute, drive-relative (C:foo) and UNC paths.
         return false;
@@ -1271,7 +1273,7 @@ bool PGRunCache::hasSafePaths(const CacheData& data)
                 return false;
 
         for (const auto& result : record.meshResults)
-            if (!isSafeRelativePath(static_cast<std::wstring>(result.meshPath)))
+            if (!isSafeRelativePath(result.meshPath.wstring()))
                 return false;
     }
 
@@ -1289,7 +1291,7 @@ bool PGRunCache::removeOutputFile(const std::filesystem::path& generatedPath,
     }
 
     std::error_code ec;
-    return std::filesystem::remove(generatedPath / relPath, ec) && !ec;
+    return std::filesystem::remove(generatedPath / PGGamePath::toNative(relPath), ec) && !ec;
 }
 
 auto PGRunCache::collectOutputIdentities() -> std::unordered_map<std::wstring,
@@ -1369,7 +1371,7 @@ bool PGRunCache::finishRun(bool save)
         return true;
 
     auto* const pgd = PGGlobals::pgd();
-    auto* const pgd3d = PGGlobals::pgD3D();
+    auto* const pgTextures = PGGlobals::pgTextures();
 
     auto data = std::make_unique<CacheData>();
     data->pgVersion = PG_FULL_VERSION;
@@ -1377,7 +1379,7 @@ bool PGRunCache::finishRun(bool save)
     data->pluginFingerprint = s_pluginFingerprint;
 
     // Textures: identity + classification + metadata.
-    const auto metadataCache = pgd3d->ddsMetadataCacheSnapshot();
+    const auto metadataCache = pgTextures->ddsMetadataCacheSnapshot();
     {
         const std::shared_lock sessionLock(s_sessionMutex);
         for (const auto& texture : pgd->textures()) {
@@ -1645,7 +1647,7 @@ void PGRunCache::recordHookOutput(const HookKind& kind,
     auto* const pgd = PGGlobals::pgd();
 
     std::error_code ec;
-    const auto outputPath = pgd->generatedPath() / output;
+    const auto outputPath = pgd->generatedFilePath(output);
     const auto size = std::filesystem::file_size(outputPath, ec);
     if (ec)
         return;

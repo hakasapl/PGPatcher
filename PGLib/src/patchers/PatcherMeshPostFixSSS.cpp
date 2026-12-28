@@ -68,7 +68,7 @@ bool PatcherMeshPostFixSSS::applyPatch(PGTypes::TextureSet& slots,
     // Create texture hook.
     PatcherTextureHookFixSSS::addToProcessList(diffuseMap);
 
-    glowMap = PatcherTextureHookFixSSS::outputFilename(diffuseMap);
+    glowMap = PatcherTextureHookFixSSS::outputFilename(diffuseMap).wstring();
 
     return true;
 }

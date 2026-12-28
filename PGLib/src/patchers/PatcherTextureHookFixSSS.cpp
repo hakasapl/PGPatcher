@@ -1,29 +1,57 @@
 #include "patchers/PatcherTextureHookFixSSS.hpp"
 
-#include "PGD3D.hpp"
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
+#include "PGTextures.hpp"
 #include "patchers/base/PatcherTextureHook.hpp"
 #include "pgutil/PGEnums.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 
-#include "SSSFix.h"
-#include <DirectXTex.h>
-#include <dxgiformat.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <minwindef.h>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-#include <winerror.h>
-#include <winnt.h>
+
+namespace {
+
+constexpr float minAlbedo = 0.001F;
+
+// Averages each scale by scale block and de-lights it; length(color) keeps darker colors from saturating
+PGTextures::TextureKernel sssFixKernel(std::size_t scale,
+                                       float albedoSatPower,
+                                       float albedoNorm)
+{
+    return { .scale = scale,
+             .run = [scale, albedoSatPower, albedoNorm](std::span<const DirectX::XMFLOAT4A* const> inRows,
+                                                        std::span<DirectX::XMFLOAT4A> outRow) {
+                 using namespace DirectX;
+                 const float blockAverage = 1.0F / static_cast<float>(scale * scale);
+                 for (std::size_t x = 0; x < outRow.size(); ++x) {
+                     XMVECTOR sum = XMVectorZero();
+                     for (std::size_t y = 0; y < scale; ++y)
+                         for (std::size_t k = 0; k < scale; ++k)
+                             sum = XMVectorAdd(sum, XMLoadFloat4A(&inRows[y][(x * scale) + k]));
+                     const XMVECTOR average = XMVectorScale(sum, blockAverage);
+                     const float exponent = albedoSatPower * XMVectorGetX(XMVector3Length(average));
+
+                     XMVECTOR albedo
+                         = XMVectorPow(XMVectorMax(average, XMVectorReplicate(minAlbedo)), XMVectorReplicate(exponent));
+                     albedo = XMVectorSaturate(XMVectorLerp(albedo, XMVector3Normalize(albedo), albedoNorm));
+                     XMStoreFloat4A(&outRow[x], XMVectorSelect(average, albedo, g_XMSelect1110));
+                 }
+             } };
+}
+
+} // namespace
 
 void PatcherTextureHookFixSSS::reset()
 {
@@ -69,28 +97,22 @@ std::vector<std::filesystem::path> PatcherTextureHookFixSSS::processList()
 
 std::uint32_t PatcherTextureHookFixSSS::generatorSignature()
 {
-    static constexpr std::array<std::uint32_t, 6> values {
-        static_cast<std::uint32_t>(shaderOutputFormat),     static_cast<std::uint32_t>(outputFormat),
-        static_cast<std::uint32_t>(compressFlags),          static_cast<std::uint32_t>(scaleFactor),
-        std::bit_cast<std::uint32_t>(shaderAlbedoSatPower), std::bit_cast<std::uint32_t>(shaderAlbedoNorm),
+    static constexpr std::array<std::uint32_t, 7> values {
+        kernelRevision,
+        static_cast<std::uint32_t>(kernelOutputFormat),
+        static_cast<std::uint32_t>(outputFormat),
+        static_cast<std::uint32_t>(compressFlags),
+        static_cast<std::uint32_t>(scaleFactor),
+        std::bit_cast<std::uint32_t>(albedoSatPower),
+        std::bit_cast<std::uint32_t>(albedoNorm),
     };
-    return signatureOf(PGD3D::ShaderBytecode(g_SSSFix), values);
+    return signatureOf(values);
 }
 
 std::filesystem::path PatcherTextureHookFixSSS::outputFilename(const std::filesystem::path& texPath)
 {
     const auto texBase = PGNIFUtil::texBase(texPath, PGEnums::TextureSlots::Diffuse);
     return texBase + L"_s.dds";
-}
-
-bool PatcherTextureHookFixSSS::initShader()
-{
-    auto* pgd3d = PGGlobals::pgD3D();
-
-    if (s_shader)
-        return true;
-
-    return pgd3d->initShader(PGD3D::ShaderBytecode(g_SSSFix), s_shader);
 }
 
 PatcherTextureHookFixSSS::PatcherTextureHookFixSSS(std::filesystem::path ddsPath,
@@ -103,18 +125,12 @@ PatcherTextureHookFixSSS::PatcherTextureHookFixSSS(std::filesystem::path ddsPath
 
 bool PatcherTextureHookFixSSS::generate(DirectX::ScratchImage& compressed)
 {
-    auto* pgd3d = PGGlobals::pgD3D();
-
     if (!dds())
         throw std::runtime_error("DDS not initialized");
 
     DirectX::ScratchImage newDDS;
-    const auto newWidth = static_cast<UINT>(dds()->GetMetadata().width / scaleFactor);
-    const auto newHeight = static_cast<UINT>(dds()->GetMetadata().height / scaleFactor);
-    // The shader delights and also reduces size by 4 for efficiency.
-    ShaderParams params = { .fAlbedoSatPower = shaderAlbedoSatPower, .fAlbedoNorm = shaderAlbedoNorm };
-    if (!pgd3d->applyShaderToTexture(
-            *dds(), newDDS, s_shader, shaderOutputFormat, newWidth, newHeight, &params, sizeof(ShaderParams))) {
+    if (!PGTextures::transformTexture(
+            *dds(), newDDS, sssFixKernel(scaleFactor, albedoSatPower, albedoNorm), kernelOutputFormat)) {
         return false;
     }
 
@@ -141,14 +157,14 @@ bool PatcherTextureHookFixSSS::applyPatch()
 
     const std::scoped_lock lock(s_generatedFileTrackerMutex);
 
-    const auto outPath = pgd->generatedPath() / newPath;
+    const auto outPath = pgd->generatedFilePath(newPath);
     std::filesystem::create_directories(outPath.parent_path());
 
     const HRESULT hr = DirectX::SaveToDDSFile(compressedImage.GetImages(),
                                               compressedImage.GetImageCount(),
                                               compressedImage.GetMetadata(),
                                               DirectX::DDS_FLAGS_NONE,
-                                              outPath.c_str());
+                                              outPath.wstring().c_str());
 
     if (FAILED(hr))
         return false;

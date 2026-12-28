@@ -6,6 +6,7 @@
 #include "TestUtil.hpp"
 #include "common/BethesdaGame.hpp"
 #include "common/MO2DataFolder.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "util/FileUtil.hpp"
 
 #include <gtest/gtest.h>
@@ -23,7 +24,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 namespace {
 
@@ -164,21 +164,21 @@ TEST(BethesdaDirectoryTest,
 {
     const TempDir dir;
     const auto data = dir / L"Data";
-    TestUtil::writeFile(data / L"meshes\\a.nif", "a");
-    TestUtil::writeFile(data / L"meshes\\sub\\B.NIF", "b");
-    TestUtil::writeFile(data / L"Textures\\t.dds", "t");
+    TestUtil::writeFile(data / L"meshes/a.nif", "a");
+    TestUtil::writeFile(data / L"meshes/sub/B.NIF", "b");
+    TestUtil::writeFile(data / L"Textures/t.dds", "t");
     TestUtil::writeFile(data / L"top.txt", "top");
     TestUtil::writeFile(data / L"plugin.esp", "esp");
     TestUtil::writeFile(data / L"archive.bsa", "bsa");
     TestUtil::writeFile(data / L"other.esm", "esm");
     TestUtil::writeFile(data / L"light.esl", "esl");
-    TestUtil::writeFile(data / L"scripts\\s.pex", "pex");
-    TestUtil::writeFile(data / L"meshes\\.hidden\\h.nif", "hidden folder");
-    TestUtil::writeFile(data / L"meshes\\.dotfile.nif", "dotfile");
-    TestUtil::writeFile(data / L"meshes\\mo.nif.mohidden", "mo hidden");
-    TestUtil::writeFile(data / L"meshes\\attr.nif", "hidden attribute");
-    ASSERT_TRUE(SetFileAttributesW((data / L"meshes\\attr.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
-    TestUtil::writeFile(data / L"meshes\\plugin_in_folder.esp", "esp in folder");
+    TestUtil::writeFile(data / L"scripts/s.pex", "pex");
+    TestUtil::writeFile(data / L"meshes/.hidden/h.nif", "hidden folder");
+    TestUtil::writeFile(data / L"meshes/.dotfile.nif", "dotfile");
+    TestUtil::writeFile(data / L"meshes/mo.nif.mohidden", "mo hidden");
+    TestUtil::writeFile(data / L"meshes/attr.nif", "hidden attribute");
+    ASSERT_TRUE(TestUtil::setHidden(data / L"meshes/attr.nif"));
+    TestUtil::writeFile(data / L"meshes/plugin_in_folder.esp", "esp in folder");
 
     BethesdaDirectory bd(data, { L"meshes", L"textures" }, dir / L"out");
     EXPECT_EQ(bd.dataPath(), data);
@@ -196,8 +196,8 @@ TEST(BethesdaDirectoryTest,
     EXPECT_FALSE(bd.isGenerated(L"meshes\\a.nif"));
     EXPECT_FALSE(bd.isLooseFile(L"meshes\\missing.nif"));
     EXPECT_FALSE(bd.isFileInBSA(L"meshes\\a.nif", { L"anything.bsa" }));
-    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\a.nif"), data / L"meshes\\a.nif");
-    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\missing.nif"), data / L"meshes\\missing.nif");
+    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\a.nif"), data / L"meshes/a.nif");
+    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\missing.nif"), data / L"meshes/missing.nif");
     EXPECT_EQ(bd.modLookupFile(L"meshes\\a.nif"), L"meshes\\a.nif");
     EXPECT_EQ(bytesToString(bd.file(L"meshes\\sub\\b.nif")), "b");
     EXPECT_THROW(std::ignore = bd.file(L"meshes\\missing.nif"), std::runtime_error);
@@ -205,7 +205,7 @@ TEST(BethesdaDirectoryTest,
     const auto identity = bd.fileIdentity(L"meshes\\a.nif");
     EXPECT_EQ(identity.kind, BethesdaDirectory::FileIdentity::Kind::Loose);
     EXPECT_EQ(identity.size, 1U);
-    EXPECT_EQ(identity.mtime, std::filesystem::last_write_time(data / L"meshes\\a.nif").time_since_epoch().count());
+    EXPECT_EQ(identity.mtime, std::filesystem::last_write_time(data / L"meshes/a.nif").time_since_epoch().count());
     EXPECT_TRUE(identity.bsaRelPath.empty());
     EXPECT_EQ(bd.fileIdentity(L"meshes\\missing.nif").kind, BethesdaDirectory::FileIdentity::Kind::None);
 
@@ -289,15 +289,15 @@ TEST(BethesdaDirectoryTest,
     BethesdaDirectory bd(&game, { L"meshes" }, out);
     bd.populateFileMap(true, false);
 
-    TestUtil::writeFile(out / L"meshes\\shared.nif", "generated");
-    TestUtil::writeFile(out / L"meshes\\new.nif", "brand new");
+    TestUtil::writeFile(out / L"meshes/shared.nif", "generated");
+    TestUtil::writeFile(out / L"meshes/new.nif", "brand new");
     bd.addGeneratedFile(L"meshes\\shared.nif");
     bd.addGeneratedFile(L"meshes\\new.nif");
 
     EXPECT_TRUE(bd.isGenerated(L"meshes\\shared.nif"));
     EXPECT_TRUE(bd.isLooseFile(L"meshes\\shared.nif")); // generated files count as loose
     EXPECT_FALSE(bd.isBSAFile(L"meshes\\shared.nif"));
-    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\shared.nif"), out / L"meshes\\shared.nif");
+    EXPECT_EQ(bd.looseFileFullPath(L"meshes\\shared.nif"), out / L"meshes/shared.nif");
     EXPECT_EQ(bytesToString(bd.file(L"meshes\\shared.nif")), "generated");
     EXPECT_EQ(bd.fileIdentity(L"meshes\\shared.nif").kind, BethesdaDirectory::FileIdentity::Kind::Generated);
     EXPECT_EQ(bd.modLookupFile(L"meshes\\shared.nif"), L"meshes\\shared.nif");
@@ -325,7 +325,7 @@ TEST(BethesdaDirectoryTest,
     const auto out = archived.fake().gameDir() / L"out";
     BethesdaDirectory bd(&game, { L"meshes" }, out);
     bd.populateFileMap(true, false);
-    TestUtil::writeFile(out / L"meshes\\gen.nif", "generated");
+    TestUtil::writeFile(out / L"meshes/gen.nif", "generated");
     bd.addGeneratedFile(L"meshes\\gen.nif");
 
     RecordingObserver observer;
@@ -379,7 +379,7 @@ TEST(BethesdaDirectoryTest,
          }) {
         BSABuilder builder;
         builder.addFile("meshes\\a.nif", "a");
-        builder.write(fake.dataDir() / name);
+        builder.write(fake.dataDir() / PGGamePath::toNative(name));
     }
 
     BethesdaGame game = fake.game();
@@ -527,7 +527,7 @@ TEST(BethesdaDirectoryTest,
     const TempDir dir;
     const auto data = dir / L"Data";
     std::filesystem::create_directories(data);
-    TestUtil::writeFile(data / L"meshes\\listed.nif", "listed");
+    TestUtil::writeFile(data / L"meshes/listed.nif", "listed");
 
     VectorLooseFileSource source;
     source.files = {
@@ -609,7 +609,7 @@ TEST(BethesdaDirectoryTest,
     mo2.addModFile(L"ModB", L"meshes\\b.nif", "b");
     mo2.addModFile(L"ModB", L"meshes\\.dot\\x.nif", "dot");
     mo2.addModFile(L"ModB", L"meshes\\hidden.nif", "hidden");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"ModB\\meshes\\hidden.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"ModB/meshes/hidden.nif"));
     mo2.addModFile(L"ModB", L"scripts\\s.pex", "pex");
     mo2.addModFile(L"Off", L"meshes\\off.nif", "off");
     mo2.addOverwriteFile(L"meshes\\shared.nif", "overwrite");
@@ -630,7 +630,8 @@ TEST(BethesdaDirectoryTest,
             std::filesystem::create_directories(target.parent_path());
             std::filesystem::copy_file(entry.path(), target, std::filesystem::copy_options::overwrite_existing);
             std::filesystem::last_write_time(target, std::filesystem::last_write_time(entry.path()));
-            SetFileAttributesW(target.c_str(), GetFileAttributesW(entry.path().c_str()));
+            if (TestUtil::isHidden(entry.path()))
+                ASSERT_TRUE(TestUtil::setHidden(target));
         }
     };
     copyInto(mo2.dataDir());
@@ -692,7 +693,7 @@ TEST(BethesdaDirectoryTest,
     EXPECT_THROW(std::ignore = bd.file(L"meshes\\shared.nif"), std::runtime_error);
     EXPECT_TRUE(bd.isFileInBSA(L"meshes\\shared.nif", { L"ModB.bsa" }));
     bd.setFileReader([](const std::filesystem::path& relPath) {
-        const auto name = relPath.filename().string();
+        const auto name = StringUtil::utf16toUTF8(PGGamePath::filename(relPath.wstring()));
         std::vector<std::byte> bytes;
         for (const char ch : name)
             bytes.push_back(static_cast<std::byte>(ch));
@@ -707,7 +708,7 @@ TEST(BethesdaDirectoryTest,
     FakeGame fake;
     fake.writeDataFile(L"meshes\\hidden.nif", "hidden");
     fake.writeDataFile(L"meshes\\visible.nif", "visible");
-    ASSERT_TRUE(SetFileAttributesW((fake.dataDir() / L"meshes\\hidden.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(fake.dataDir() / L"meshes/hidden.nif"));
 
     BethesdaDirectory bd(fake.dataDir(), { L"meshes" }, fake.dataDir() / L"out");
     bd.populateFileMap(false, false);

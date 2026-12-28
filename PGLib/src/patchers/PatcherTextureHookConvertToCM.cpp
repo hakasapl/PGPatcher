@@ -1,26 +1,37 @@
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
 
-#include "PGD3D.hpp"
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
+#include "PGTextures.hpp"
 #include "patchers/base/PatcherTextureHook.hpp"
 #include "pgutil/PGEnums.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 
-#include "ParallaxToCM.h"
-#include <DirectXTex.h>
-#include <dxgiformat.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-#include <winerror.h>
-#include <winnt.h>
+
+namespace {
+
+// The height in red becomes the env mask in alpha
+PGTextures::TextureKernel parallaxToCMKernel()
+{
+    return { .scale = 1,
+             .run = [](std::span<const DirectX::XMFLOAT4A* const> inRows, std::span<DirectX::XMFLOAT4A> outRow) {
+                 for (std::size_t x = 0; x < outRow.size(); ++x)
+                     outRow[x] = { 0.0F, 0.0F, 0.0F, inRows[0][x].x };
+             } };
+}
+
+} // namespace
 
 void PatcherTextureHookConvertToCM::reset()
 {
@@ -66,28 +77,19 @@ std::vector<std::filesystem::path> PatcherTextureHookConvertToCM::processList()
 
 std::uint32_t PatcherTextureHookConvertToCM::generatorSignature()
 {
-    static constexpr std::array<std::uint32_t, 3> values {
-        static_cast<std::uint32_t>(shaderOutputFormat),
+    static constexpr std::array<std::uint32_t, 4> values {
+        kernelRevision,
+        static_cast<std::uint32_t>(kernelOutputFormat),
         static_cast<std::uint32_t>(outputFormat),
         static_cast<std::uint32_t>(compressFlags),
     };
-    return signatureOf(PGD3D::ShaderBytecode(g_ParallaxToCM), values);
+    return signatureOf(values);
 }
 
 std::filesystem::path PatcherTextureHookConvertToCM::outputFilename(const std::filesystem::path& texPath)
 {
     const auto texBase = PGNIFUtil::texBase(texPath, PGEnums::TextureSlots::Parallax);
     return texBase + L"_m.dds";
-}
-
-bool PatcherTextureHookConvertToCM::initShader()
-{
-    auto* pgd3d = PGGlobals::pgD3D();
-
-    if (s_shader)
-        return true;
-
-    return pgd3d->initShader(PGD3D::ShaderBytecode(g_ParallaxToCM), s_shader);
 }
 
 PatcherTextureHookConvertToCM::PatcherTextureHookConvertToCM(std::filesystem::path ddsPath,
@@ -100,13 +102,11 @@ PatcherTextureHookConvertToCM::PatcherTextureHookConvertToCM(std::filesystem::pa
 
 bool PatcherTextureHookConvertToCM::generate(DirectX::ScratchImage& compressed)
 {
-    auto* pgd3d = PGGlobals::pgD3D();
-
     if (!dds())
         throw std::runtime_error("DDS not initialized");
 
     DirectX::ScratchImage newDDS;
-    if (!pgd3d->applyShaderToTexture(*dds(), newDDS, s_shader, shaderOutputFormat))
+    if (!PGTextures::transformTexture(*dds(), newDDS, parallaxToCMKernel(), kernelOutputFormat))
         return false;
 
     if (newDDS.GetImageCount() < 1)
@@ -132,14 +132,14 @@ bool PatcherTextureHookConvertToCM::applyPatch()
 
     const std::scoped_lock lock(s_generatedFileTrackerMutex);
 
-    const auto outPath = pgd->generatedPath() / newPath;
+    const auto outPath = pgd->generatedFilePath(newPath);
     std::filesystem::create_directories(outPath.parent_path());
 
     const HRESULT hr = DirectX::SaveToDDSFile(compressedImage.GetImages(),
                                               compressedImage.GetImageCount(),
                                               compressedImage.GetMetadata(),
                                               DirectX::DDS_FLAGS_NONE,
-                                              outPath.c_str());
+                                              outPath.wstring().c_str());
 
     if (FAILED(hr))
         return false;

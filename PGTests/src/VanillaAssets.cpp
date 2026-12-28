@@ -6,19 +6,33 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdlib>
+#endif
 
 namespace TestUtil::VanillaAssets {
 
 namespace {
 std::wstring environmentVariable(const wchar_t* name)
 {
+#ifndef _WIN32
+    const char* value = std::getenv(std::filesystem::path(name).string().c_str());
+    if (!value)
+        return { };
+
+    const std::string utf8(value);
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())).wstring();
+#else
     std::array<wchar_t, 4096> buffer { };
     const auto length = GetEnvironmentVariableW(name, buffer.data(), static_cast<DWORD>(buffer.size()));
     if (!length || length >= buffer.size())
         return { };
 
     return { buffer.data(), length };
+#endif
 }
 }
 

@@ -4,7 +4,7 @@
 #include "patchers/base/PatcherTexture.hpp"
 #include "pgutil/PGEnums.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -24,16 +24,14 @@ protected:
     static inline std::mutex s_generatedFileTrackerMutex;
 
     /**
-     * @brief A CRC32 of what decides the output of a hook besides its input texture: the shader bytecode and the
+     * @brief A CRC32 of what decides the output of a hook besides its input texture: the kernel revision and the
      * values of the generation (formats, parameters), so a cache of generated textures can tell a build that makes
      * the same bytes from one that does not
      *
-     * @param bytecode Compiled bytecode of the hook's shader
-     * @param values The other inputs of the generation, as 32 bit words
+     * @param values The inputs of the generation, as 32 bit words
      * @return The signature
      */
-    static std::uint32_t signatureOf(std::span<const unsigned char> bytecode,
-                                     std::span<const std::uint32_t> values);
+    static std::uint32_t signatureOf(std::span<const std::uint32_t> values);
 
 public:
     // Type definitions.
@@ -60,12 +58,12 @@ public:
     virtual bool applyPatch() = 0;
 
     /**
-     * @brief Generate the output texture in memory: the compute shader, then the block compression the output file
+     * @brief Generate the output texture in memory: the kernel, then the block compression the output file
      * receives. applyPatch() writes this; the runtime patcher caches it instead
      *
      * @param[out] compressed The generated texture
      * @return true The texture was generated
-     * @return false The shader or the compression failed
+     * @return false The kernel or the compression failed
      * @throws std::runtime_error if the patcher has no image
      */
     virtual bool generate(DirectX::ScratchImage& compressed) = 0;

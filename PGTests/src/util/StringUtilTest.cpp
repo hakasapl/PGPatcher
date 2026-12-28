@@ -17,8 +17,8 @@ TEST(StringUtilTest,
                                       "llo"),
               L"héllo");
     EXPECT_EQ(StringUtil::utf8toUTF16("\xE6\x97\xA5\xE6\x9C\xAC"), L"日本");
-    // A supplementary plane code point becomes a surrogate pair.
-    EXPECT_EQ(StringUtil::utf8toUTF16("\xF0\x9F\x98\x80"), L"\xD83D\xDE00");
+    // A supplementary plane code point, a surrogate pair where wchar_t is 16 bits.
+    EXPECT_EQ(StringUtil::utf8toUTF16("\xF0\x9F\x98\x80"), L"\U0001F600");
 }
 
 TEST(StringUtilTest,
@@ -30,7 +30,7 @@ TEST(StringUtilTest,
               "h\xC3\xA9"
               "llo");
     EXPECT_EQ(StringUtil::utf16toUTF8(L"日本"), "\xE6\x97\xA5\xE6\x9C\xAC");
-    EXPECT_EQ(StringUtil::utf16toUTF8(L"\xD83D\xDE00"), "\xF0\x9F\x98\x80");
+    EXPECT_EQ(StringUtil::utf16toUTF8(L"\U0001F600"), "\xF0\x9F\x98\x80");
 }
 
 TEST(StringUtilTest,

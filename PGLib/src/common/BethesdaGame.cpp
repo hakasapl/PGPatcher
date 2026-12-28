@@ -1,5 +1,6 @@
 #include "common/BethesdaGame.hpp"
 
+#include "util/FileUtil.hpp"
 #include "util/StringUtil.hpp"
 
 #include <boost/algorithm/string.hpp>
@@ -9,23 +10,13 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <combaseapi.h>
 #include <filesystem>
 #include <fstream>
-#include <guiddef.h>
-#include <knownfolders.h>
 #include <map>
-#include <minwindef.h>
-#include <objbase.h>
-#include <shlobj.h>
-#include <shlobj_core.h>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <winerror.h>
-#include <winnt.h>
-#include <winreg.h>
 
 BethesdaGame::BethesdaGame(GameType gameType,
                            const std::filesystem::path& gamePath,
@@ -90,7 +81,7 @@ bool BethesdaGame::isGamePathValid(const std::filesystem::path& gamePath,
 
     // Check if plugins.txt exists for this game type.
     const auto appData = appDataPath.empty() ? gameAppdataSystemPath(type) : appDataPath;
-    return std::filesystem::is_regular_file(appData / "plugins.txt");
+    return std::filesystem::is_regular_file(FileUtil::childPath(appData, L"plugins.txt"));
 }
 
 // Statics.
@@ -206,23 +197,11 @@ std::filesystem::path BethesdaGame::gameDataPath() const { return m_gameDataPath
 
 std::filesystem::path BethesdaGame::findGamePathFromSteam(const GameType& type)
 {
-    // FIXME: Get the file path as UNICODE.
-
     // Find the game path from the registry.
     // If the game is not found, return an empty string.
-
-    HKEY baseHKey = (type == GameType::EnderalSE) ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE;
-    const std::string regPath = gameRegistryPath(type);
-
-    std::vector<char> data(regBufferSize, '\0');
-    DWORD dataSize = regBufferSize;
-
-    const LONG result
-        = RegGetValueA(baseHKey, regPath.c_str(), "Installed Path", RRF_RT_REG_SZ, nullptr, data.data(), &dataSize);
-    if (result == ERROR_SUCCESS)
-        return { data.data() };
-
-    return { };
+    const auto root
+        = (type == GameType::EnderalSE) ? Platform::RegistryRoot::CurrentUser : Platform::RegistryRoot::LocalMachine;
+    return Platform::registryString(root, StringUtil::utf8toUTF16(gameRegistryPath(type)), L"Installed Path");
 }
 
 auto BethesdaGame::iniPaths() const -> ININame
@@ -231,17 +210,16 @@ auto BethesdaGame::iniPaths() const -> ININame
     const std::filesystem::path gameDocsPath = gameDocumentSystemPath();
 
     // Normal ini file.
-    output.ini = m_gameDocumentPath / output.ini;
-    output.iniPrefs = m_gameDocumentPath / output.iniPrefs;
-    output.iniCustom = m_gameDocumentPath / output.iniCustom;
+    output.ini = FileUtil::childPath(m_gameDocumentPath, output.ini.wstring());
+    output.iniPrefs = FileUtil::childPath(m_gameDocumentPath, output.iniPrefs.wstring());
+    output.iniCustom = FileUtil::childPath(m_gameDocumentPath, output.iniCustom.wstring());
 
     return output;
 }
 
 std::filesystem::path BethesdaGame::pluginsFile() const
 {
-    const std::filesystem::path gamePluginsFile = m_gameAppDataPath / "plugins.txt";
-    return gamePluginsFile;
+    return FileUtil::childPath(m_gameAppDataPath, L"plugins.txt");
 }
 
 std::vector<std::wstring> BethesdaGame::activePlugins(const bool& shouldTrimExtension,
@@ -265,7 +243,7 @@ std::vector<std::wstring> BethesdaGame::activePlugins(const bool& shouldTrimExte
     // Add cc plugins.
     const std::filesystem::path creationClubFile = gamePath() / "Skyrim.ccc";
     if (std::filesystem::exists(creationClubFile)) {
-        std::ifstream creationClubFileHandle(creationClubFile, 1);
+        std::ifstream creationClubFileHandle(creationClubFile, std::ios::in);
         if (creationClubFileHandle.is_open()) {
             std::string line;
             while (getline(creationClubFileHandle, line)) {
@@ -290,7 +268,7 @@ std::vector<std::wstring> BethesdaGame::activePlugins(const bool& shouldTrimExte
 
     // Get the plugins file.
     const std::filesystem::path pluginsFile = this->pluginsFile();
-    std::ifstream pluginsFileHandle(pluginsFile, 1);
+    std::ifstream pluginsFileHandle(pluginsFile, std::ios::in);
     if (!pluginsFileHandle.is_open())
         throw std::runtime_error("Unable to open plugins.txt file");
 
@@ -338,7 +316,7 @@ std::vector<std::wstring> BethesdaGame::activePlugins(const bool& shouldTrimExte
 
 std::filesystem::path BethesdaGame::gameDocumentSystemPath() const
 {
-    std::filesystem::path docPath = systemPath(FOLDERID_Documents);
+    std::filesystem::path docPath = systemPath(Platform::KnownFolder::Documents);
     if (docPath.empty())
         return { };
 
@@ -348,7 +326,7 @@ std::filesystem::path BethesdaGame::gameDocumentSystemPath() const
 
 std::filesystem::path BethesdaGame::gameAppdataSystemPath(const GameType& type)
 {
-    std::filesystem::path appDataPath = systemPath(FOLDERID_LocalAppData);
+    std::filesystem::path appDataPath = systemPath(Platform::KnownFolder::LocalAppData);
     if (appDataPath.empty())
         return { };
 
@@ -356,20 +334,7 @@ std::filesystem::path BethesdaGame::gameAppdataSystemPath(const GameType& type)
     return appDataPath;
 }
 
-std::filesystem::path BethesdaGame::systemPath(const GUID& folderID)
-{
-    PWSTR path = nullptr;
-    const HRESULT result = SHGetKnownFolderPath(folderID, 0, nullptr, &path);
-    if (SUCCEEDED(result)) {
-        std::wstring outPath(path);
-        CoTaskMemFree(path); // Free the memory allocated for the path
-
-        return outPath;
-    }
-
-    // Handle error.
-    return { };
-}
+std::filesystem::path BethesdaGame::systemPath(Platform::KnownFolder folder) { return Platform::knownFolder(folder); }
 
 auto BethesdaGame::gameTypes() -> std::vector<GameType>
 {
