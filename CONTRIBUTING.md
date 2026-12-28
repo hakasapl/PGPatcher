@@ -56,6 +56,7 @@ New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTes
 ## Environment Setup
 
 1. Install Visual Studio 2022 or Build Tools for Visual Studio 2022 with the `Desktop Development for C++` enabled in the installer.
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), which builds `PGMutagen`
 1. Install [flatbuffers compiler](https://github.com/google/flatbuffers/releases/tag/v25.2.10) version `25.2.10` and ensure `flatc.exe` is in your PATH <- The version is critically important
 1. Install pre-commit from [here](https://pre-commit.com/)
 1. Clone the repo and its submodules `git clone --recursive <YOUR FORK OF PGPATCHER>`
