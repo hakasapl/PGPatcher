@@ -8,6 +8,7 @@
 - [Common] A mesh file that declares more data than it holds is now rejected as corrupt when it is read
 - [PGPatcher] Added `pgtools run`, which runs PGPatcher over the load order with its saved settings and without its user interface
 - [Common] Environment masks are now classified and textures generated on the CPU, so PGPatcher and `pgtools` no longer need a GPU
+- [PGPatcher] `pgtools` can now be built and run on Linux (see `CONTRIBUTING.md`)
 
 ## [2.6.0] - 2026-12-10
 

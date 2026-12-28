@@ -4,17 +4,18 @@
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
 #include "util/Logger.hpp"
+#include "util/Platform.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <comdef.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <shared_mutex>
@@ -22,7 +23,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <windows.h>
 
 // DirectXTex images are raw rows of pixels.
 // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -423,27 +423,14 @@ PGTextures::ddsMetadataCacheSnapshot()
     return m_ddsMetaDataCache;
 }
 
-bool PGTextures::isFileReadError(HRESULT hr)
+bool PGTextures::isFileReadError(HRESULT hr,
+                                 const std::filesystem::path& fullPath)
 {
-    // DirectXTex returns the Win32 error of a file it could not open or read, and reports a file that is no DDS file
-    // with E_FAIL or with the Win32 codes below. A file that is not there is not a read failure either: like a path
-    // the engine cannot resolve at runtime, it is missing, not refused. Every other Win32 code is the file system's.
-    if (HRESULT_FACILITY(hr) != FACILITY_WIN32)
-        return false;
-
-    switch (HRESULT_CODE(hr)) {
-    case ERROR_FILE_NOT_FOUND:
-    case ERROR_PATH_NOT_FOUND:
-    case ERROR_INVALID_DATA:
-    case ERROR_NOT_SUPPORTED:
-    case ERROR_HANDLE_EOF:
-    case ERROR_FILE_TOO_LARGE:
-    case ERROR_ARITHMETIC_OVERFLOW:
-    case ERROR_CANNOT_MAKE:
-        return false;
-    default:
+    if (Platform::isFileReadError(hr))
         return true;
-    }
+
+    std::error_code error;
+    return std::filesystem::is_regular_file(fullPath, error) && !std::ifstream(fullPath, std::ios::binary).is_open();
 }
 
 void PGTextures::rememberDDSMetadataFailure(const std::filesystem::path& ddsPath,
@@ -497,7 +484,7 @@ bool PGTextures::getDDSMetadata(const std::filesystem::path& ddsPath,
 
         // Load DDS file.
         hr = DirectX::GetMetadataFromDDSFile(fullPath.wstring().c_str(), DirectX::DDS_FLAGS_NONE, ddsMeta);
-        isReadFailure = FAILED(hr) && isFileReadError(hr);
+        isReadFailure = FAILED(hr) && isFileReadError(hr, fullPath);
     } else if (pgd->isBSAFile(ddsPath)) {
         std::vector<std::byte> ddsBytes;
         try {
@@ -538,7 +525,7 @@ bool PGTextures::getDDSMetadata(const std::filesystem::path& ddsPath,
     return true;
 }
 
-std::wstring PGTextures::hresultErrorMessage(HRESULT hr) { return _com_error(hr).ErrorMessage(); }
+std::wstring PGTextures::hresultErrorMessage(HRESULT hr) { return Platform::errorMessage(hr); }
 
 DXGI_FORMAT PGTextures::dxgiFormatFromString(const std::string& format)
 {

@@ -18,10 +18,31 @@ using Mutagen.Bethesda.Strings;
 using Mutagen.Bethesda.Plugins.Binary.Streams;
 using Mutagen.Bethesda.Strings.DI;
 using Mutagen.Bethesda.Plugins.Aspects;
+using Mutagen.Bethesda.Plugins.Assets;
 
 using Google.FlatBuffers;
 using System.Text.Json;
 using System.Collections;
+
+public static class BridgeMemory
+{
+    /// <summary>Frees memory handed to the native side by Marshal.AllocHGlobal or Marshal.StringToHGlobalUni.</summary>
+    [UnmanagedCallersOnly(EntryPoint = "FreeBuffer", CallConvs = [typeof(CallConvCdecl)])]
+    [DNNE.C99DeclCode("#include <uchar.h>")]
+    public static void FreeBuffer([DNNE.C99Type("void*")] IntPtr buffer)
+    {
+        Marshal.FreeHGlobal(buffer);
+    }
+}
+
+public static class GamePaths
+{
+    /// <summary>An asset's data relative path in the game's form, separated by backslashes on every platform.</summary>
+    public static string Of(IAssetLinkGetter? link) => link?.DataRelativePath.Path.Replace('/', '\\') ?? string.Empty;
+
+    /// <summary>The file name of a game path, without its extension.</summary>
+    public static string FileNameWithoutExtension(string gamePath) => Path.GetFileNameWithoutExtension(gamePath.Replace('\\', '/'));
+}
 
 public static class ExceptionHandler
 {
@@ -38,7 +59,7 @@ public static class ExceptionHandler
     }
 
     [UnmanagedCallersOnly(EntryPoint = "GetLastException", CallConvs = [typeof(CallConvCdecl)])]
-    public static unsafe void GetLastException([DNNE.C99Type("wchar_t**")] IntPtr* errorMessagePtr)
+    public static unsafe void GetLastException([DNNE.C99Type("char16_t**")] IntPtr* errorMessagePtr)
     {
         if (LastExceptionMessage.IsNullOrEmpty())
         {
@@ -99,7 +120,7 @@ public static class MessageHandler
     }
 
     [UnmanagedCallersOnly(EntryPoint = "GetLogMessage", CallConvs = [typeof(CallConvCdecl)])]
-    public static unsafe void GetLogMessage([DNNE.C99Type("wchar_t**")] IntPtr* messagePtr, [DNNE.C99Type("int*")] int* level)
+    public static unsafe void GetLogMessage([DNNE.C99Type("char16_t**")] IntPtr* messagePtr, [DNNE.C99Type("int*")] int* level)
     {
         if (LogQueue.Count == 0)
         {
@@ -179,9 +200,9 @@ public class PGMutagen
     [UnmanagedCallersOnly(EntryPoint = "Initialize", CallConvs = [typeof(CallConvCdecl)])]
     public static unsafe void Initialize(
       [DNNE.C99Type("const int")] int gameType,
-      [DNNE.C99Type("const wchar_t*")] IntPtr exePath,
-      [DNNE.C99Type("const wchar_t*")] IntPtr dataPathPtr,
-      [DNNE.C99Type("const wchar_t**")] IntPtr* loadOrder,
+      [DNNE.C99Type("const char16_t*")] IntPtr exePath,
+      [DNNE.C99Type("const char16_t*")] IntPtr dataPathPtr,
+      [DNNE.C99Type("const char16_t**")] IntPtr* loadOrder,
       [DNNE.C99Type("const unsigned int")] uint pluginLang)
     {
         try
@@ -321,7 +342,7 @@ public class PGMutagen
     }
 
     [UnmanagedCallersOnly(EntryPoint = "PopulateObjs", CallConvs = [typeof(CallConvCdecl)])]
-    public static void PopulateObjs([DNNE.C99Type("const wchar_t*")] IntPtr oldPGPluginPath)
+    public static void PopulateObjs([DNNE.C99Type("const char16_t*")] IntPtr oldPGPluginPath)
     {
         try
         {
@@ -406,7 +427,7 @@ public class PGMutagen
                     {
                         continue;
                     }
-                    meshName = modelRec.Item1.File.ToString().ToLowerInvariant();
+                    meshName = GamePaths.Of(modelRec.Item1.File).ToLowerInvariant();
                 }
                 catch (Exception)
                 {
@@ -558,7 +579,7 @@ public class PGMutagen
 
     // esmMode: 0 = ESM flag only PGPatcher.esp, 1 = ESM flag all output plugins, 2 = no ESM flags
     [UnmanagedCallersOnly(EntryPoint = "Finalize", CallConvs = [typeof(CallConvCdecl)])]
-    public static void Finalize([DNNE.C99Type("const wchar_t*")] IntPtr outputPathPtr, [DNNE.C99Type("const int")] int esmMode)
+    public static void Finalize([DNNE.C99Type("const char16_t*")] IntPtr outputPathPtr, [DNNE.C99Type("const int")] int esmMode)
     {
         try
         {
@@ -842,7 +863,7 @@ public class PGMutagen
 
     [UnmanagedCallersOnly(EntryPoint = "GetModelUses", CallConvs = [typeof(CallConvCdecl)])]
     public static unsafe void GetModelUses(
-      [DNNE.C99Type("const wchar_t*")] IntPtr modelPathPtr,
+      [DNNE.C99Type("const char16_t*")] IntPtr modelPathPtr,
       [DNNE.C99Type("unsigned int*")] uint* length,
       [DNNE.C99Type("uint8_t**")] byte** bufferPtr)
     {
@@ -1072,7 +1093,7 @@ public class PGMutagen
                     if (((modelUse.SubModel == "MALE" || modelUse.SubModel == "1STMALE") && armorAddonRec.WeightSliderEnabled.Male) ||
                         ((modelUse.SubModel == "FEMALE" || modelUse.SubModel == "1STFEMALE") && armorAddonRec.WeightSliderEnabled.Female))
                     {
-                        string existingFile = matchExistingElem.File.ToString();
+                        string existingFile = GamePaths.Of(matchExistingElem.File);
                         // add other variant to check list
                         if (existingFile.EndsWith("_0.nif", StringComparison.OrdinalIgnoreCase) && newMeshFile.EndsWith("_1.nif", StringComparison.OrdinalIgnoreCase))
                         {
@@ -1100,7 +1121,7 @@ public class PGMutagen
 
                 // Determine whether this use changes anything BEFORE copying the record: deep copying a record is
                 // expensive and most uses (base meshes that keep their path and texture sets) change nothing
-                bool needsChange = !string.Equals(matchExistingElem.File.ToString(), newMeshFile, StringComparison.OrdinalIgnoreCase);
+                bool needsChange = !string.Equals(GamePaths.Of(matchExistingElem.File), newMeshFile, StringComparison.OrdinalIgnoreCase);
                 if (!needsChange && matchExistingElem.AlternateTextures is not null)
                 {
                     foreach (var curAltTex in matchExistingElem.AlternateTextures)
@@ -1163,7 +1184,7 @@ public class PGMutagen
                 bool changed = false;
 
                 // Mesh path
-                if (!string.Equals(matchExistingElem.File.ToString(), newMeshFile, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(GamePaths.Of(matchExistingElem.File), newMeshFile, StringComparison.OrdinalIgnoreCase))
                 {
                     // Change mesh path
                     matchModElem.File = RemovePrefixIfExists("meshes\\", newMeshFile);
@@ -1247,7 +1268,7 @@ public class PGMutagen
                             // Create a new texture set record
                             var newFormKey = new FormKey(OutMod.ModKey, GetLowestAvailableFormID());
                             // find filename of diffuse texture (just .dds file no path), also remove extension
-                            var diffuseTex = bufTextures[0].IsNullOrEmpty() ? "" : Path.GetFileNameWithoutExtension(bufTextures[0]);
+                            var diffuseTex = bufTextures[0].IsNullOrEmpty() ? "" : GamePaths.FileNameWithoutExtension(bufTextures[0]);
                             var formIDHex = newFormKey.ID.ToString("X6");
                             var newEDID = "PG_";
                             if (!diffuseTex.IsNullOrEmpty())
@@ -1393,7 +1414,7 @@ public class PGMutagen
     // both states, and the stock texture set every created texture set replaced. The file is always written, so an
     // output with no record changes still carries it.
     [UnmanagedCallersOnly(EntryPoint = "SaveStockRecords", CallConvs = [typeof(CallConvCdecl)])]
-    public static void SaveStockRecords([DNNE.C99Type("const wchar_t*")] IntPtr filePathPtr)
+    public static void SaveStockRecords([DNNE.C99Type("const char16_t*")] IntPtr filePathPtr)
     {
         try
         {
@@ -1518,7 +1539,7 @@ public class PGMutagen
         }
 
         // As the plugins store the path, without the Meshes folder Mutagen's data relative path puts in front of it.
-        return new StockModel(RemovePrefixIfExists("meshes\\", model.File?.ToString() ?? string.Empty), alternateTextures);
+        return new StockModel(RemovePrefixIfExists("meshes\\", GamePaths.Of(model.File)), alternateTextures);
     }
 
     private static bool IsSameModel(StockModel stock, IModelGetter patched)
@@ -2053,14 +2074,14 @@ public class PGMutagen
         {
             return
             [
-                textureSet.Diffuse?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.NormalOrGloss?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.GlowOrDetailMap?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.Height?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.Environment?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.EnvironmentMaskOrSubsurfaceTint?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.Multilayer?.ToString().ToLowerInvariant() ?? string.Empty,
-                textureSet.BacklightMaskOrSpecular?.ToString().ToLowerInvariant() ?? string.Empty
+                GamePaths.Of(textureSet.Diffuse).ToLowerInvariant(),
+                GamePaths.Of(textureSet.NormalOrGloss).ToLowerInvariant(),
+                GamePaths.Of(textureSet.GlowOrDetailMap).ToLowerInvariant(),
+                GamePaths.Of(textureSet.Height).ToLowerInvariant(),
+                GamePaths.Of(textureSet.Environment).ToLowerInvariant(),
+                GamePaths.Of(textureSet.EnvironmentMaskOrSubsurfaceTint).ToLowerInvariant(),
+                GamePaths.Of(textureSet.Multilayer).ToLowerInvariant(),
+                GamePaths.Of(textureSet.BacklightMaskOrSpecular).ToLowerInvariant()
             ];
         }
         catch (Exception)

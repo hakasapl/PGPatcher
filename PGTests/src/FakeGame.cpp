@@ -2,6 +2,7 @@
 
 #include "TestUtil.hpp"
 #include "common/BethesdaGame.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "util/StringUtil.hpp"
 
 #include <cstddef>
@@ -52,9 +53,9 @@ void FakeGame::addPlugin(const std::wstring& name,
                          const std::vector<std::byte>& content) const
 {
     if (content.empty())
-        writeFile(dataDir() / name, "TES4");
+        writeFile(dataDir() / PGGamePath::toNative(name), "TES4");
     else
-        writeFile(dataDir() / name, content);
+        writeFile(dataDir() / PGGamePath::toNative(name), content);
 
     if (isActive)
         appendPluginsLine("*" + StringUtil::utf16toUTF8(name));
@@ -81,13 +82,13 @@ void FakeGame::writeCustomINI(const std::string& content)
 void FakeGame::writeDataFile(const std::filesystem::path& relPath,
                              const std::string& content) const
 {
-    writeFile(dataDir() / relPath, content);
+    writeFile(dataDir() / PGGamePath::toNative(relPath), content);
 }
 
 void FakeGame::writeDataFile(const std::filesystem::path& relPath,
                              const std::vector<std::byte>& content) const
 {
-    writeFile(dataDir() / relPath, content);
+    writeFile(dataDir() / PGGamePath::toNative(relPath), content);
 }
 
 BethesdaGame FakeGame::game() const { return BethesdaGame(m_type, gameDir(), appDataDir(), documentsDir()); }

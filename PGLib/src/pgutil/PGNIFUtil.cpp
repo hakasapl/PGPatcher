@@ -1,5 +1,9 @@
 #include "pgutil/PGNIFUtil.hpp"
 
+#include "pgutil/PGGamePath.hpp"
+
+#include "util/Platform.hpp"
+
 #include "BasicTypes.hpp"
 #include "ExtraData.hpp"
 #include "PGRunObserver.hpp"
@@ -25,7 +29,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <excpt.h>
 #include <filesystem>
 #include <functional>
 #include <istream>
@@ -41,7 +44,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 const std::map<std::wstring,
                std::tuple<PGEnums::TextureSlots,
@@ -133,18 +135,6 @@ PGNIFUtil::defaultsFromSuffix(const std::filesystem::path& path)
     return { PGEnums::TextureSlots::Unknown, PGEnums::TextureType::Unknown };
 }
 
-extern "C" bool loadNifWithSEH(nifly::NifFile* pNif,
-                               std::istream* pStream)
-{
-    __try {
-        pNif->Load(*pStream);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Catch the access violation or other SEH exception.
-        return false;
-    }
-}
-
 nifly::NifFile PGNIFUtil::loadNIFFromBytes(const std::vector<std::byte>& nifBytes,
                                            const bool& shouldRunChecks)
 {
@@ -162,7 +152,7 @@ nifly::NifFile PGNIFUtil::loadNIFFromBytes(const std::vector<std::byte>& nifByte
         nifBytes.size());
     boost::iostreams::stream<boost::iostreams::array_source> nifStream(nifArraySource);
 
-    if (!loadNifWithSEH(&nif, &nifStream))
+    if (!Platform::loadNIF(nif, nifStream))
         throw std::runtime_error("Failed to load NIF file");
 
     if (!nif.IsValid() || !nif.GetHeader().IsValid())
@@ -1086,15 +1076,11 @@ bool PGNIFUtil::isShaderPatchableShape(const nifly::NifFile& nif,
 bool PGNIFUtil::isFacegenMesh(const std::filesystem::path& path)
 {
     // All facegen paths start with the facegen folder.
-    const std::filesystem::path lowerPath = StringUtil::toLowerASCIIFast(path.wstring());
-    const auto relativePath = lowerPath.lexically_relative(facegenFolder);
-    return !relativePath.empty() && relativePath.wstring().find(L"..") == std::string::npos;
+    return PGGamePath::isBelow(path.wstring(), facegenFolder);
 }
 
 bool PGNIFUtil::isBodySlideShapeDataMesh(const std::filesystem::path& path)
 {
     // BodySlide reads the meshes of its projects from "CalienteTools\BodySlide\ShapeData\".
-    const std::filesystem::path lowerPath = StringUtil::toLowerASCIIFast(path.wstring());
-    const auto relativePath = lowerPath.lexically_relative("calientetools/bodyslide/shapedata");
-    return !relativePath.empty() && relativePath.wstring().find(L"..") == std::string::npos;
+    return PGGamePath::isBelow(path.wstring(), L"calientetools\\bodyslide\\shapedata");
 }

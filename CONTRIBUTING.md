@@ -49,7 +49,7 @@ The [Webkit](https://webkit.org/code-style-guidelines/) style is used for all C+
 
 ### Unit Tests
 
-The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests.exe` next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need the vanilla Skyrim installation skip when it is not available; set `PG_TEST_SKYRIM_DIR` to point them at another installation.
+The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests` (`pgtests.exe` on Windows) next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need the vanilla Skyrim installation skip when it is not available; set `PG_TEST_SKYRIM_DIR` to point them at another installation.
 
 New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTests/include` build NIFs, DDS textures, BSAs, plugins and a fake game folder on the fly, so tests need no checked in game assets.
 
@@ -69,6 +69,20 @@ New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTes
         1. Install [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) for the debugger
         1. Install [clangd](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.vscode-clangd) for the language server
         1. Copy the `.vscode/cmake-kits.json.example` to `.vscode/cmake-kits.json` and change the `visualStudio` field to match your install (find using `Edit User-Local CMake Kits` from the VS Code runner). Set the cmake toolchain file according to your install location. This will ensure VCPKG is hooked.
+
+### Linux
+
+The library, `pgtools`, `PGMutagen` and the tests build on Linux; the GUI (`PG_BUILD_GUI`) and `PGLite` are Windows only.
+
+1. Install GCC or Clang with C++ 20 support, CMake, Ninja, [vcpkg](https://github.com/microsoft/vcpkg) and the .NET 11 SDK.
+1. Configure and build. vcpkg builds `flatc` with the other dependencies, so it needs no separate install, and the `x64-linux` triplet comes from `triplets/`:
+
+    ```sh
+    cmake -S . -B build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-linux
+    cmake --build build/linux
+    ```
+
+The binaries land in `build/linux/bin`, with `PGMutagen` and its .NET runtime in `bin/dotnetlib`, which the binaries find through their rpath.
 
 ## Modules
 
@@ -140,4 +154,4 @@ This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplica
 
 ### PGTools
 
-`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`.
+`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`. Outside Windows there are no system folders for the game's `plugins.txt` and INI files, so `run` takes them as `--appdata` and `--documents`.

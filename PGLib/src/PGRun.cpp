@@ -21,6 +21,7 @@
 #include "patchers/PatcherMeshShaderTruePBR.hpp"
 #include "patchers/PatcherMeshShaderVanillaParallax.hpp"
 #include "patchers/base/PatcherUtil.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "util/ExceptionHandler.hpp"
 #include "util/FileUtil.hpp"
 #include "util/HashUtil.hpp"
@@ -135,14 +136,11 @@ void deployDynamicCubemapFile(const std::filesystem::path& outputDir,
 {
     Logger::info("Installing default dynamic cubemap file");
 
-    // Create Directory.
-    const std::filesystem::path outputCubemapPath
-        = outputDir / PatcherMeshShaderComplexMaterial::s_dynCubemapPath.parent_path();
-    std::filesystem::create_directories(outputCubemapPath);
+    const std::filesystem::path outputPath
+        = std::filesystem::path(outputDir) / PGGamePath::toNative(PatcherMeshShaderComplexMaterial::s_dynCubemapPath);
+    std::filesystem::create_directories(outputPath.parent_path());
 
     const std::filesystem::path assetPath = std::filesystem::path(exePath) / "assets/dynamic1pxcubemap_black.dds";
-    const std::filesystem::path outputPath
-        = std::filesystem::path(outputDir) / PatcherMeshShaderComplexMaterial::s_dynCubemapPath;
 
     // Move File.
     std::filesystem::copy_file(assetPath, outputPath, std::filesystem::copy_options::overwrite_existing);

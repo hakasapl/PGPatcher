@@ -87,9 +87,15 @@ std::unordered_map<std::filesystem::path, std::vector<std::pair<HandlerLightPlac
 
 std::filesystem::path HandlerLightPlacerTracker::modelKey(const std::string& model)
 {
-    // Light Placer matches model paths regardless of case and PGPatcher's mesh paths are lower case, so the key is
-    // lower case too; a path compares its elements, so the separators of the entry do not matter.
-    return StringUtil::toLowerASCIIFast(StringUtil::utf8toUTF16(model));
+    // Light Placer matches model paths regardless of case and separator form, and PGPatcher's mesh paths are lower case
+    // and backslash separated
+    std::wstring key;
+    for (const wchar_t ch : StringUtil::toLowerASCIIFast(StringUtil::utf8toUTF16(model))) {
+        const wchar_t normalized = ch == L'/' ? L'\\' : ch;
+        if (normalized != L'\\' || key.empty() || key.back() != L'\\')
+            key.push_back(normalized);
+    }
+    return key;
 }
 
 void HandlerLightPlacerTracker::init(const std::vector<std::filesystem::path>& lpJSONs)
@@ -178,7 +184,7 @@ void HandlerLightPlacerTracker::finalize()
         if (!lpJsonPtr->isChanged)
             continue;
 
-        const auto outputPath = PGGlobals::pgd()->generatedPath() / lpJsonPtr->jsonPath;
+        const auto outputPath = PGGlobals::pgd()->generatedFilePath(lpJsonPtr->jsonPath);
         // Ensure the directory exists.
         if (!std::filesystem::exists(outputPath.parent_path()))
             std::filesystem::create_directories(outputPath.parent_path());

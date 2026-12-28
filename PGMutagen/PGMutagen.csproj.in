@@ -5,8 +5,9 @@
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <GenerateNativeExports>true</GenerateNativeExports>
-        <DnneRuntimeIdentifier>win-x64</DnneRuntimeIdentifier>
-        <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+        <DnneRuntimeIdentifier>@PGMUTAGEN_RID@</DnneRuntimeIdentifier>
+        <RuntimeIdentifier>@PGMUTAGEN_RID@</RuntimeIdentifier>
+        <DnneLinkerUserFlags>@PGMUTAGEN_DNNE_LINKER_FLAGS@</DnneLinkerUserFlags>
         <SelfContained>true</SelfContained>
         <DnneSelfContained_Experimental>true</DnneSelfContained_Experimental>
         <EnableDynamicLoading>true</EnableDynamicLoading>

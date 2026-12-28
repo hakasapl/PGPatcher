@@ -12,7 +12,7 @@
 
 #include <gtest/gtest.h>
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <spdlog/common.h>
 
 #ifdef _WIN32

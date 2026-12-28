@@ -11,11 +11,9 @@
 
 #include <filesystem>
 #include <shared_mutex>
-#include <shlwapi.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <winnt.h>
 
 /**
  * @class PatcherMeshShaderComplexMaterial

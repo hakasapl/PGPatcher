@@ -50,11 +50,15 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace {
 std::filesystem::path executablePath()
 {
+#ifdef _WIN32
     std::array<wchar_t, MAX_PATH> buffer { };
     if (!GetModuleFileNameW(nullptr, buffer.data(), MAX_PATH)) {
         std::cerr << "Error getting executable path: " << GetLastError() << "\n";
@@ -62,6 +66,14 @@ std::filesystem::path executablePath()
     }
 
     std::filesystem::path outPath = std::filesystem::path(buffer.data());
+#else
+    std::error_code error;
+    std::filesystem::path outPath = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error) {
+        std::cerr << "Error getting executable path: " << error.message() << "\n";
+        exit(1);
+    }
+#endif
 
     if (std::filesystem::exists(outPath))
         return outPath;
@@ -72,8 +84,10 @@ std::filesystem::path executablePath()
     return { };
 }
 
-void configureDotnetLibDirectory(const std::filesystem::path& exeDir)
+// Outside Windows the libraries' rpath finds dotnetlib
+void configureDotnetLibDirectory([[maybe_unused]] const std::filesystem::path& exeDir)
 {
+#ifdef _WIN32
     const auto libDir = exeDir / "dotnetlib";
     if (!std::filesystem::exists(libDir))
         return;
@@ -87,6 +101,7 @@ void configureDotnetLibDirectory(const std::filesystem::path& exeDir)
         std::cerr << "Failed to add dotnetlib directory to DLL search path.\n";
         exit(1);
     }
+#endif
 }
 
 struct PGToolsCLIArgs {
@@ -609,9 +624,11 @@ void addArguments(CLI::App& app,
     run.subCommand->add_option(
         "--cfg", run.cfgDir, "Folder of settings.json and modrules.json (default: cfg beside pgtools)");
     run.subCommand->add_option("--log", run.logDir, "Folder of PGPatcher.log (default: log beside pgtools)");
-    run.subCommand->add_option("--appdata", run.appDataDir, "Folder of the game's plugins.txt (default: the system's)");
     run.subCommand->add_option(
-        "--documents", run.documentsDir, "Folder of the game's INI files (default: the system's)");
+        "--appdata", run.appDataDir, "Folder of the game's plugins.txt (default: the system's, none outside Windows)");
+    run.subCommand->add_option("--documents",
+                               run.documentsDir,
+                               "Folder of the game's INI files (default: the system's, none outside Windows)");
     run.subCommand->add_flag(
         "--update", run.update, "Update the previous output in the output location instead of regenerating it");
     run.subCommand->add_flag("--consider-allmeshes",
@@ -655,7 +672,9 @@ int main(int argC,
     std::cin.get();
 #endif
 
+#ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+#endif
 
     const auto exePath = executablePath().parent_path();
     configureDotnetLibDirectory(exePath);

@@ -1,5 +1,7 @@
 #include "PGRunCache.hpp"
 
+#include "pgutil/PGGamePath.hpp"
+
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
@@ -22,7 +24,7 @@
 #include "util/TaskPoolRunner.hpp"
 #include "util/TaskTracker.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <spdlog/common.h>
 
 #include <algorithm>
@@ -1243,7 +1245,7 @@ bool PGRunCache::isSafeRelativePath(const std::wstring& relPath)
     if (relPath.empty())
         return false;
 
-    const std::filesystem::path path(relPath);
+    const std::filesystem::path path = PGGamePath::toNative(relPath);
     if (path.has_root_name() || path.has_root_directory()) {
         // Absolute, drive-relative (C:foo) and UNC paths.
         return false;
@@ -1271,7 +1273,7 @@ bool PGRunCache::hasSafePaths(const CacheData& data)
                 return false;
 
         for (const auto& result : record.meshResults)
-            if (!isSafeRelativePath(static_cast<std::wstring>(result.meshPath)))
+            if (!isSafeRelativePath(result.meshPath.wstring()))
                 return false;
     }
 
@@ -1289,7 +1291,7 @@ bool PGRunCache::removeOutputFile(const std::filesystem::path& generatedPath,
     }
 
     std::error_code ec;
-    return std::filesystem::remove(generatedPath / relPath, ec) && !ec;
+    return std::filesystem::remove(generatedPath / PGGamePath::toNative(relPath), ec) && !ec;
 }
 
 auto PGRunCache::collectOutputIdentities() -> std::unordered_map<std::wstring,
@@ -1645,7 +1647,7 @@ void PGRunCache::recordHookOutput(const HookKind& kind,
     auto* const pgd = PGGlobals::pgd();
 
     std::error_code ec;
-    const auto outputPath = pgd->generatedPath() / output;
+    const auto outputPath = pgd->generatedFilePath(output);
     const auto size = std::filesystem::file_size(outputPath, ec);
     if (ec)
         return;

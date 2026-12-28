@@ -120,7 +120,7 @@ set(PGLIB_OFFLINE_SOURCES
   "${PG_LIB_DIR}/src/patchers/PatcherMeshGlobalParticleLightsToLP.cpp"
   "${PG_LIB_DIR}/src/patchers/PatcherTextureGlobalConvertToHDR.cpp"
 )
-list(REMOVE_ITEM PGLIB_SOURCES ${PGLIB_OFFLINE_SOURCES})
+list(REMOVE_ITEM PGLIB_SOURCES ${PGLIB_OFFLINE_SOURCES} "${PG_LIB_DIR}/src/platform/PlatformPosix.cpp")
 
 add_library(PGLibRuntime STATIC ${PGLIB_SOURCES} ${PGLIB_HEADERS})
 # The shared code is a C++20 code base and compiles as such here too (the plugin's own units need C++23 for

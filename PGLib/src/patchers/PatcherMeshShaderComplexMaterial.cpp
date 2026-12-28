@@ -150,7 +150,7 @@ bool PatcherMeshShaderComplexMaterial::shouldApply(const PGTypes::TextureSet& ol
     for (const auto& match : foundMatches) {
         if (pgTextures->checkIfAspectRatioMatches(baseMap, match.path)) {
             PatcherMatch curMatch;
-            curMatch.matchedPath = match.path;
+            curMatch.matchedPath = match.path.wstring();
 
             // Get extra metadata and add to match extra data.
             const auto meta = materialMeta(match.path);

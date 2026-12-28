@@ -8,6 +8,7 @@
 #include "TestUtil.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "pgutil/PGEnums.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "pgutil/PGMaterialState.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
@@ -71,7 +72,7 @@ protected:
     void SetUp() override
     {
         for (const auto* texture : { hairDiffuse, hairNormal, hairFlow, customFlow })
-            TestUtil::writeFile(dataDir() / texture, "DDS");
+            TestUtil::writeFile(dataDir() / PGGamePath::toNative(texture), "DDS");
 
         m_shape = m_builder.addShape("Hair", hairSlots());
         m_shader = m_builder.lightingShader(m_shape);
@@ -82,7 +83,10 @@ protected:
 
     void TearDown() override { PGGlobals::setPGD(nullptr); }
 
-    void writeSidecar(const std::string& text) const { TestUtil::writeFile(dataDir() / sidecarPath, text); }
+    void writeSidecar(const std::string& text) const
+    {
+        TestUtil::writeFile(dataDir() / PGGamePath::toNative(sidecarPath), text);
+    }
 
     /// @brief Maps the data folder, with the "_flow" match as the texture mapping would list it unless told otherwise.
     void mapData(const std::vector<std::wstring>& archives = { },
@@ -90,7 +94,7 @@ protected:
     {
         // Each mapping stands for a run of its own, which logs its warnings again.
         Logger::resetToRunStart();
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         if (!archives.empty())
             m_pgd->setArchiveLoadOrder(archives);
@@ -202,7 +206,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
        NormalFlowKeepsABackLightMapInSlot7)
 {
     writeSidecar(R"({ "normal_flow": true })");
-    TestUtil::writeFile(dataDir() / hairBacklight, "DDS");
+    TestUtil::writeFile(dataDir() / PGGamePath::toNative(hairBacklight), "DDS");
     mapData();
     m_pgd->setTextureType(hairBacklight, TextureType::Backlight);
     ASSERT_EQ(m_pgd->textureType(hairBacklight), TextureType::Backlight);
@@ -231,7 +235,7 @@ TEST_F(PatcherMeshPostHairSidecarTest,
     EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_BACK_LIGHTING));
 
     // Without a sidecar the "_flow" match is skipped too.
-    std::filesystem::remove(dataDir() / sidecarPath);
+    std::filesystem::remove(dataDir() / PGGamePath::toNative(sidecarPath));
     mapData();
     slots = hairSlots();
     EXPECT_FALSE(apply(slots));

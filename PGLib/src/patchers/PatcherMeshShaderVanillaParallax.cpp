@@ -147,7 +147,7 @@ bool PatcherMeshShaderVanillaParallax::shouldApply(const PGTypes::TextureSet& ol
     for (const auto& match : foundMatches) {
         if (pgTextures->checkIfAspectRatioMatches(baseMap, match.path)) {
             PatcherMatch curMatch;
-            curMatch.matchedPath = match.path;
+            curMatch.matchedPath = match.path.wstring();
             if (match.path == oldSlots[static_cast<size_t>(PGEnums::TextureSlots::Parallax)])
                 lastMatch = curMatch; // Save the match that equals OldSlots[Slot]
             else

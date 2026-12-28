@@ -16,6 +16,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -69,13 +70,13 @@ protected:
                  L"textures\\a\\alt_p.dds",
                  L"textures\\a\\wide_p.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 64, 64);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 64, 64);
         }
         for (const auto* texture : { L"textures\\a\\wide.dds", L"textures\\a\\wide_n.dds" })
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 128, 64);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 128, 64);
 
         m_shape = m_builder.addShape("Stone", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);

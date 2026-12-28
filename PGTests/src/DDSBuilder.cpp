@@ -2,7 +2,7 @@
 
 #include "TestUtil.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <cstddef>
 #include <cstdint>

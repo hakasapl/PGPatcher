@@ -2,6 +2,7 @@
 // with the PGLite runtime; the Mutagen-backed functions live in PGPlugin.cpp.
 #include "PGPlugin.hpp"
 
+#include "pgutil/PGGamePath.hpp"
 #include "util/EnumStringHelper.hpp"
 
 #include <filesystem>
@@ -97,29 +98,12 @@ auto PGPlugin::dynDOLODRecTypeSet() -> std::unordered_set<ModelRecordType>
 
 std::filesystem::path PGPlugin::pluginPathFromDataPath(const std::filesystem::path& dataPath)
 {
-    static const std::filesystem::path meshesPrefix = "meshes";
-    static const std::filesystem::path texturesPrefix = "textures";
+    const std::wstring path = dataPath.wstring();
+    const std::wstring top = PGGamePath::topFolder(path);
+    if (top != L"meshes" && top != L"textures")
+        return dataPath;
 
-    auto relativePath = dataPath;
-
-    // Check if the first component is "meshes" or "textures".
-    if (!dataPath.empty()) {
-        auto iter = dataPath.begin();
-        if (*iter == meshesPrefix) {
-            // Erase the first component.
-            relativePath = std::filesystem::path { };
-            for (++iter; iter != dataPath.end(); ++iter)
-                relativePath /= *iter;
-        } else if (*iter == texturesPrefix) {
-            relativePath = std::filesystem::path { };
-            for (++iter; iter != dataPath.end(); ++iter)
-                relativePath /= *iter;
-        } else {
-            return dataPath;
-        }
-    }
-
-    return relativePath;
+    return top.size() == path.size() ? std::wstring() : path.substr(top.size() + 1);
 }
 
 bool PGPlugin::isUseOrderedBefore(const UseOrder& a,

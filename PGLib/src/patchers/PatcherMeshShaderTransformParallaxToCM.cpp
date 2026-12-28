@@ -58,7 +58,7 @@ bool PatcherMeshShaderTransformParallaxToCM::transform(const PatcherMeshShader::
 
     // Create texture hook.
     PatcherTextureHookConvertToCM::addToProcessList(heightMap);
-    result.matchedPath = PatcherTextureHookConvertToCM::outputFilename(heightMap);
+    result.matchedPath = PatcherTextureHookConvertToCM::outputFilename(heightMap).wstring();
 
     return true;
 }

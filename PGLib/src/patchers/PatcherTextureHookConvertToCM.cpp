@@ -7,7 +7,7 @@
 #include "pgutil/PGEnums.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <array>
 #include <cstdint>
@@ -132,14 +132,14 @@ bool PatcherTextureHookConvertToCM::applyPatch()
 
     const std::scoped_lock lock(s_generatedFileTrackerMutex);
 
-    const auto outPath = pgd->generatedPath() / newPath;
+    const auto outPath = pgd->generatedFilePath(newPath);
     std::filesystem::create_directories(outPath.parent_path());
 
     const HRESULT hr = DirectX::SaveToDDSFile(compressedImage.GetImages(),
                                               compressedImage.GetImageCount(),
                                               compressedImage.GetMetadata(),
                                               DirectX::DDS_FLAGS_NONE,
-                                              outPath.c_str());
+                                              outPath.wstring().c_str());
 
     if (FAILED(hr))
         return false;

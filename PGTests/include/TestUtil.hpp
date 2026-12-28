@@ -35,6 +35,12 @@ public:
     [[nodiscard]] std::filesystem::path operator/(const std::filesystem::path& rel) const;
 };
 
+/// @brief Marks a file or folder hidden: the hidden attribute on Windows, elsewhere the DOS attribute Wine reads.
+[[nodiscard]] bool setHidden(const std::filesystem::path& path);
+
+/// @brief Whether a file or folder is marked hidden the way setHidden() marks it.
+[[nodiscard]] bool isHidden(const std::filesystem::path& path);
+
 /// @brief Writes a text file, creating its parent folders and overwriting an existing file.
 void writeFile(const std::filesystem::path& path,
                const std::string& content);

@@ -50,6 +50,14 @@ std::vector<DirectoryEntry> listDirectory(const std::filesystem::path& directory
                                           const bool& shouldSkipPermissionDenied = false);
 
 /**
+ * @brief A file or directory in a directory, matched without case where the file system matches with case.
+ *
+ * @return directory / name when it exists or no entry matches without case, else the matching entry's path
+ */
+[[nodiscard]] std::filesystem::path childPath(const std::filesystem::path& directory,
+                                              const std::wstring& name);
+
+/**
  * @brief Visits every entry below a directory.
  *
  * Behaves like std::filesystem::recursive_directory_iterator with skip_permission_denied: directories that cannot be

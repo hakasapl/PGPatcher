@@ -16,6 +16,7 @@
 #include "util/Logger.hpp"
 
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 #include <spdlog/common.h>
 
@@ -64,7 +65,7 @@ void writeMesh(const FakeGame& fake,
     auto* shader = builder.lightingShader(builder.addShape("Shape", textures, shaderType));
     shader->shaderFlags1 |= flags1;
     shader->shaderFlags2 |= flags2;
-    builder.save(fake.dataDir() / relPath);
+    builder.save(fake.dataDir() / PGGamePath::toNative(relPath));
 }
 
 /**
@@ -216,7 +217,7 @@ protected:
                           nifly::BSLSP_PARALLAX));
         rockShader->shaderFlags1 |= nifly::SLSF1_PARALLAX;
         archive.addFile("meshes\\vanilla\\rock.nif", rock.bytes());
-        archive.write(m_fake.dataDir() / vanillaArchive);
+        archive.write(m_fake.dataDir() / PGGamePath::toNative(vanillaArchive));
         // A loose height map in a mod folder that is not excluded.
         m_fake.writeDataFile(L"textures\\vanilla\\other_p.dds", "DDS");
 
@@ -628,7 +629,7 @@ protected:
         // Two equal complex material textures: transparent, with the environment mask and metalness channels in use.
         for (const auto* texture : { L"textures\\json\\cm_m.dds", L"textures\\json\\cmoff_m.dds" }) {
             TestUtil::DDSBuilder::writeDDS(
-                m_fake.dataDir() / texture, 16, 16, RGBA { .r = 255, .g = 0, .b = 100, .a = 0 });
+                m_fake.dataDir() / PGGamePath::toNative(texture), 16, 16, RGBA { .r = 255, .g = 0, .b = 100, .a = 0 });
         }
 
         for (const auto& [path, content] : std::vector<std::pair<std::wstring, std::string>> {
@@ -872,7 +873,7 @@ TEST_F(PGDirectoryTextureJSONTest,
        AJSONThatCannotBeReadDisablesNothing)
 {
     // A JSON that is gone by the time the textures are classified reads as empty, which is reported like a broken file.
-    std::filesystem::remove(m_fake.dataDir() / L"textures\\json\\off_p.json");
+    std::filesystem::remove(m_fake.dataDir() / L"textures/json/off_p.json");
     mapAll();
 
     EXPECT_TRUE(mapHas(

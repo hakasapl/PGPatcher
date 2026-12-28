@@ -6,7 +6,7 @@
 #include "patchers/base/PatcherTexture.hpp"
 #include "pgutil/PGEnums.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <boost/crc.hpp>
 
 #include <cstdint>

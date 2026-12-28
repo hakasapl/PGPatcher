@@ -14,7 +14,7 @@
 
 #include <gtest/gtest.h>
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <array>
 #include <cstddef>
@@ -77,14 +77,14 @@ protected:
     void SetUp() override
     {
         // A height map that is brighter on the right.
-        TestUtil::DDSBuilder::writeDDS(dataDir() / L"textures\\a\\stone_p.dds", 32, 32, [](size_t x, size_t) {
+        TestUtil::DDSBuilder::writeDDS(dataDir() / L"textures/a/stone_p.dds", 32, 32, [](size_t x, size_t) {
             const auto value = static_cast<uint8_t>(x * 8);
             return RGBA { .r = value, .g = value, .b = value, .a = 255 };
         });
         TestUtil::DDSBuilder::writeDDS(
-            dataDir() / L"textures\\actors\\skin.dds", 64, 32, RGBA { .r = 200, .g = 150, .b = 120, .a = 255 });
+            dataDir() / L"textures/actors/skin.dds", 64, 32, RGBA { .r = 200, .g = 150, .b = 120, .a = 255 });
         TestUtil::DDSBuilder::writeDDS(
-            dataDir() / L"textures\\a\\plain.dds", 8, 8, RGBA { .r = 64, .g = 128, .b = 192, .a = 255 });
+            dataDir() / L"textures/a/plain.dds", 8, 8, RGBA { .r = 64, .g = 128, .b = 192, .a = 255 });
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), outDir());
         m_pgd->populateFileMap(false, false);
@@ -104,7 +104,7 @@ protected:
     [[nodiscard]] static DirectX::TexMetadata metadataOf(const std::filesystem::path& file)
     {
         DirectX::TexMetadata meta { };
-        EXPECT_HRESULT_SUCCEEDED(DirectX::GetMetadataFromDDSFile(file.c_str(), DirectX::DDS_FLAGS_NONE, meta));
+        EXPECT_TRUE(SUCCEEDED(DirectX::GetMetadataFromDDSFile(file.wstring().c_str(), DirectX::DDS_FLAGS_NONE, meta)));
         return meta;
     }
 };
@@ -187,7 +187,7 @@ TEST_F(PatcherTextureTest,
     PatcherTextureHookConvertToCM patcher(L"textures\\a\\stone_p.dds", &height);
 
     // The in-memory generation is what the output file receives; it writes and records nothing itself.
-    const auto output = outDir() / L"textures\\a\\stone_m.dds";
+    const auto output = outDir() / L"textures/a/stone_m.dds";
     DirectX::ScratchImage generated;
     ASSERT_TRUE(patcher.generate(generated));
     EXPECT_EQ(generated.GetMetadata().width, 32U);
@@ -213,9 +213,10 @@ TEST_F(PatcherTextureTest,
 
     // The height ends up in the alpha channel of the complex material map.
     DirectX::ScratchImage compressed;
-    ASSERT_HRESULT_SUCCEEDED(DirectX::LoadFromDDSFile(output.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, compressed));
+    ASSERT_TRUE(
+        SUCCEEDED(DirectX::LoadFromDDSFile(output.wstring().c_str(), DirectX::DDS_FLAGS_NONE, nullptr, compressed)));
     DirectX::ScratchImage pixels;
-    ASSERT_HRESULT_SUCCEEDED(DirectX::Decompress(*compressed.GetImage(0, 0, 0), DXGI_FORMAT_R8G8B8A8_UNORM, pixels));
+    ASSERT_TRUE(SUCCEEDED(DirectX::Decompress(*compressed.GetImage(0, 0, 0), DXGI_FORMAT_R8G8B8A8_UNORM, pixels)));
     const std::span<const uint8_t> row(pixels.GetImage(0, 0, 0)->pixels, pixels.GetImage(0, 0, 0)->slicePitch);
     EXPECT_LT(row[3], 40); // left: dark
     EXPECT_GT(row[(31 * 4) + 3], 200); // right: bright
@@ -235,7 +236,7 @@ TEST_F(PatcherTextureTest,
     PatcherTextureHookFixSSS patcher(L"textures\\actors\\skin.dds", &skin);
 
     // The in-memory generation is the half size map the output file receives.
-    const auto output = outDir() / L"textures\\actors\\skin_s.dds";
+    const auto output = outDir() / L"textures/actors/skin_s.dds";
     DirectX::ScratchImage generated;
     ASSERT_TRUE(patcher.generate(generated));
     EXPECT_EQ(generated.GetMetadata().width, 32U);

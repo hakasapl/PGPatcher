@@ -36,6 +36,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/common.h>
@@ -154,14 +155,14 @@ protected:
                  L"textures\\pgtest\\plain.dds",
                  L"textures\\pgtest\\plain_n.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 16, 16);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 16, 16);
         }
 
         const auto writeMesh = [this](const wchar_t* path, const std::wstring& base) {
             NIFBuilder builder;
             builder.addShape("Shape",
                              slots(L"textures\\pgtest\\" + base + L".dds", L"textures\\pgtest\\" + base + L"_n.dds"));
-            builder.save(dataDir() / path);
+            builder.save(dataDir() / PGGamePath::toNative(path));
         };
         writeMesh(stonePath, L"stone");
         writeMesh(woodPath, L"wood");
@@ -175,7 +176,7 @@ protected:
         auto* ignored = shared.addShaderlessShape("Ignored");
         ignored->ShaderPropertyRef()->index = patched->ShaderPropertyRef()->index;
         shared.addBooleanExtraData(ignored, "PG_IGNORE", true);
-        shared.save(dataDir() / sharedPath);
+        shared.save(dataDir() / PGGamePath::toNative(sharedPath));
 
         // A shape whose PG_STOCK block removes its alpha property, with a second shape behind it in the block list.
         NIFBuilder marked;
@@ -186,7 +187,7 @@ protected:
         auto* behind
             = marked.addShape("Behind", slots(L"textures\\pgtest\\plain.dds", L"textures\\pgtest\\plain_n.dds"));
         m_behindBlockID = marked.nif().GetBlockID(behind);
-        marked.save(dataDir() / markerPath);
+        marked.save(dataDir() / PGGamePath::toNative(markerPath));
 
         std::filesystem::create_directories(outDir());
         TestUtil::writeFile(outDir() / L"meta.ini", "[General]");
@@ -229,7 +230,7 @@ protected:
 
     [[nodiscard]] nifly::NifFile loadOutput(const std::filesystem::path& relPath) const
     {
-        return PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / relPath), false);
+        return PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(relPath)), false);
     }
 
     /// @brief Runs a mesh through the shape pipeline for one plugin use.
@@ -288,7 +289,7 @@ TEST_F(PGPatcherTest,
     EXPECT_TRUE(PGPatcher::hasConflictData());
 
     // Complex material wins over parallax for the stone.
-    ASSERT_TRUE(std::filesystem::exists(outDir() / stonePath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
     const auto stone = loadOutput(stonePath);
     auto* stoneShader = dynamic_cast<nifly::BSLightingShaderProperty*>(stone.GetShader(stone.GetShapes().at(0)));
     ASSERT_NE(stoneShader, nullptr);
@@ -301,7 +302,7 @@ TEST_F(PGPatcherTest,
     EXPECT_EQ(m_pgd->isGenerated(stonePath), true);
 
     // Only a height map exists for the wood.
-    ASSERT_TRUE(std::filesystem::exists(outDir() / woodPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(woodPath)));
     const auto wood = loadOutput(woodPath);
     auto* woodShader = dynamic_cast<nifly::BSLightingShaderProperty*>(wood.GetShader(wood.GetShapes().at(0)));
     ASSERT_NE(woodShader, nullptr);
@@ -309,8 +310,8 @@ TEST_F(PGPatcherTest,
     EXPECT_EQ(PGNIFUtil::textureSlots(&wood, wood.GetShapes().at(0))[3], L"textures\\pgtest\\wood_p.dds");
 
     // Nothing applies to the plain mesh, so it is not written; the facegen mesh is patched like any other.
-    EXPECT_FALSE(std::filesystem::exists(outDir() / plainPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / facegenPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(plainPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
 
     // The diff lists the meshes that were written.
     const auto diff = PGPatcher::diffJSON();
@@ -367,8 +368,8 @@ TEST_F(PGPatcherTest,
     NIFBuilder hair;
     auto* shape = hair.addShape("Hair", slots(L"textures\\pgtest\\stone.dds", L"textures\\pgtest\\stone_n.dds"));
     hair.lightingShader(shape)->SetShaderType(nifly::BSLSP_HAIRTINT);
-    hair.save(dataDir() / facegenPath);
-    TestUtil::writeFile(dataDir() / L"textures\\pgtest\\stone_n.json", R"({ "normal_flow": true })");
+    hair.save(dataDir() / PGGamePath::toNative(facegenPath));
+    TestUtil::writeFile(dataDir() / L"textures/pgtest/stone_n.json", R"({ "normal_flow": true })");
     m_pgd->populateFileMap(false, false);
     m_pgd->mapFiles({ }, { }, { { L"textures\\pgtest\\stone_m.dds", TextureType::ComplexMaterial } }, { }, false);
     m_pgd->waitForMeshMapping();
@@ -380,7 +381,7 @@ TEST_F(PGPatcherTest,
     PGPatcher::patchMeshes(false, true);
     PGGlobals::fileSaver().waitForCompletion();
 
-    ASSERT_TRUE(std::filesystem::exists(outDir() / facegenPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
     const auto facegen = loadOutput(facegenPath);
     const auto* const shader
         = dynamic_cast<nifly::BSLightingShaderProperty*>(facegen.GetShader(facegen.GetShapes().at(0)));
@@ -396,7 +397,7 @@ TEST_F(PGPatcherTest,
     PGGlobals::fileSaver().waitForCompletion();
 
     // The stock marker deleted the alpha property of the first shape, which renumbered the second shape.
-    ASSERT_TRUE(std::filesystem::exists(outDir() / markerPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(markerPath)));
     const auto marked = loadOutput(markerPath);
     nifly::NiShape* alphaShape = nullptr;
     for (auto* const shape : marked.GetShapes())
@@ -419,7 +420,7 @@ TEST_F(PGPatcherTest,
     PGPatcher::patchMeshes(false, true);
     PGGlobals::fileSaver().waitForCompletion();
 
-    ASSERT_TRUE(std::filesystem::exists(outDir() / sharedPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(sharedPath)));
     const auto shared = loadOutput(sharedPath);
     nifly::NiShape* patched = nullptr;
     nifly::NiShape* ignored = nullptr;
@@ -617,8 +618,8 @@ TEST_F(PGPatcherTest,
 {
     PGPatcher::patchMeshes(false, true, { }, false, true);
     PGGlobals::fileSaver().waitForCompletion();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / facegenPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
     EXPECT_FALSE(PGPatcher::patchMeta().contains(facegenPath));
 
     // Without plugin uses and without forcing the base patch nothing is patched.
@@ -627,8 +628,9 @@ TEST_F(PGPatcherTest,
     PGPatcher::resetRunState();
     PGPatcher::patchMeshes(false, false);
     PGGlobals::fileSaver().waitForCompletion();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / stonePath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / facegenPath)); // facegen meshes never have plugin uses
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
+    EXPECT_TRUE(
+        std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath))); // facegen meshes never have plugin uses
     EXPECT_TRUE(PGPatcher::patchMeta().contains(facegenPath));
 
     // Dummy uses pass the record type filter.
@@ -637,7 +639,7 @@ TEST_F(PGPatcherTest,
     PGPatcher::resetRunState();
     PGPatcher::patchMeshes(false, true, { PGPlugin::ModelRecordType::Weapon }, true, false);
     PGGlobals::fileSaver().waitForCompletion();
-    EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
 }
 
 TEST_F(PGPatcherTest,
@@ -649,21 +651,21 @@ TEST_F(PGPatcherTest,
     TestUtil::writeFile(outDir() / L"PG_1.esp", "plugin");
     TestUtil::writeFile(outDir() / L"ParallaxGen_Diff.json", "{}");
     TestUtil::writeFile(outDir() / PGRunCache::s_cacheFilename, "cache");
-    TestUtil::writeFile(outDir() / L"textures\\pgtest\\stone_m.dds", "generated");
+    TestUtil::writeFile(outDir() / L"textures/pgtest/stone_m.dds", "generated");
     TestUtil::writeFile(outDir() / L"pgpatcher_output.zip", "zip");
 
     // A file PGPatcher did not create stops the cleanup.
     TestUtil::writeFile(outDir() / L"readme.txt", "mine");
     PGPatcher::deleteOutputDir(true, false);
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "Output directory has non-PGPatcher related files"));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
     EXPECT_TRUE(std::filesystem::exists(outDir() / L"PG_1.esp"));
     std::filesystem::remove(outDir() / L"readme.txt");
 
     // Keeping the incremental output keeps meshes, textures and the cache, and deletes the plugins and the diff.
     PGPatcher::deleteOutputDir(false, true);
-    EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures\\pgtest\\stone_m.dds"));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(stonePath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures/pgtest/stone_m.dds"));
     EXPECT_TRUE(std::filesystem::exists(outDir() / PGRunCache::s_cacheFilename));
     EXPECT_TRUE(std::filesystem::exists(outDir() / L"pgpatcher_output.zip")); // not a pre-output cleanup
     EXPECT_FALSE(std::filesystem::exists(outDir() / L"PGPatcher.esp"));
@@ -723,31 +725,31 @@ TEST_F(PGPatcherTest,
     // Every mesh but the wood is skipped by an update (info lines are never suppressed as repeats).
     const auto updatesSkippingAllButTheWood
         = [] { return TestLog::count(spdlog::level::info, "Update cache: 5 of 6 meshes are unchanged"); };
-    const auto jsonPath = dataDir() / L"textures\\pgtest\\wood_p.json";
+    const auto jsonPath = dataDir() / L"textures/pgtest/wood_p.json";
 
     run(false);
-    ASSERT_TRUE(std::filesystem::exists(outDir() / woodPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(woodPath)));
     EXPECT_EQ(shaderType(woodPath), nifly::BSLSP_PARALLAX);
-    const auto stoneWritten = std::filesystem::last_write_time(outDir() / stonePath);
+    const auto stoneWritten = std::filesystem::last_write_time(outDir() / PGGamePath::toNative(stonePath));
 
     // The JSON disables the height map: the update patches the wood again, which leaves nothing to write.
     TestUtil::writeFile(jsonPath, R"({"disabled": true})");
     auto updates = updatesSkippingAllButTheWood();
     run(true);
     EXPECT_EQ(updatesSkippingAllButTheWood(), updates + 1);
-    EXPECT_FALSE(std::filesystem::exists(outDir() / woodPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(woodPath)));
     EXPECT_FALSE(PGPatcher::diffJSON().contains("meshes\\pgtest\\wood.nif"));
     // The stone does not use the height map, so its output was kept.
-    EXPECT_EQ(std::filesystem::last_write_time(outDir() / stonePath), stoneWritten);
+    EXPECT_EQ(std::filesystem::last_write_time(outDir() / PGGamePath::toNative(stonePath)), stoneWritten);
 
     // Enabled again, the height map is back.
     TestUtil::writeFile(jsonPath, R"({"disabled": false})");
     updates = updatesSkippingAllButTheWood();
     run(true);
     EXPECT_EQ(updatesSkippingAllButTheWood(), updates + 1);
-    ASSERT_TRUE(std::filesystem::exists(outDir() / woodPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(woodPath)));
     EXPECT_EQ(shaderType(woodPath), nifly::BSLSP_PARALLAX);
-    EXPECT_EQ(std::filesystem::last_write_time(outDir() / stonePath), stoneWritten);
+    EXPECT_EQ(std::filesystem::last_write_time(outDir() / PGGamePath::toNative(stonePath)), stoneWritten);
 }
 
 TEST_F(PGPatcherTest,
@@ -805,7 +807,7 @@ TEST_F(PGPatcherTest,
              L"textures\\pgignored\\wood_n.dds",
              L"textures\\pgignored\\wood_p.dds",
          }) {
-        TestUtil::DDSBuilder::writeDDS(fake.dataDir() / texture, 16, 16);
+        TestUtil::DDSBuilder::writeDDS(fake.dataDir() / PGGamePath::toNative(texture), 16, 16);
     }
     NIFBuilder builder;
     builder.addShape("Shape", slots(L"textures\\pgignored\\wood.dds", L"textures\\pgignored\\wood_n.dds"));
@@ -854,7 +856,8 @@ TEST_F(PGPatcherTest,
         PGPatcher::patchMeshes(false, true);
         PGGlobals::fileSaver().waitForCompletion();
     };
-    const auto isPatched = [this](const wchar_t* path) { return std::filesystem::exists(outDir() / path); };
+    const auto isPatched
+        = [this](const wchar_t* path) { return std::filesystem::exists(outDir() / PGGamePath::toNative(path)); };
 
     // The meshes of the mod that deployed the archive and of the first loose mesh's mod are ignored.
     archiveMod->areMeshesIgnored = true;
@@ -926,7 +929,7 @@ protected:
                  L"textures\\pgbounds\\twig.dds",
                  L"textures\\pgbounds\\twig_n.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(m_fake.dataDir() / texture, 16, 16);
+            TestUtil::DDSBuilder::writeDDS(m_fake.dataDir() / PGGamePath::toNative(texture), 16, 16);
         }
 
         const auto addShape = [](NIFBuilder& builder,
@@ -940,7 +943,7 @@ protected:
         const auto writeMesh = [&](const wchar_t* path, const std::wstring& base) {
             NIFBuilder builder;
             addShape(builder, "Shape", base, nifly::Vector3(5.5F, -3.5F, 2.5F));
-            builder.save(m_fake.dataDir() / path);
+            builder.save(m_fake.dataDir() / PGGamePath::toNative(path));
         };
         writeMesh(L"meshes\\pgbounds\\stone.nif", L"stone");
         writeMesh(L"meshes\\pgbounds\\wood.nif", L"wood");
@@ -949,9 +952,9 @@ protected:
             NIFBuilder forest;
             addShape(forest, "Trunk", L"forest", nifly::Vector3(5.5F, -3.5F, 2.5F));
             addShape(forest, "Twig", L"twig", nifly::Vector3(100.5F, 100.5F, 100.5F));
-            forest.save(m_fake.dataDir() / L"meshes\\pgbounds\\forest.nif");
+            forest.save(m_fake.dataDir() / L"meshes/pgbounds/forest.nif");
         }
-        TestUtil::writeFile(m_fake.dataDir() / L"PBRNIFPatcher\\pgbounds.json",
+        TestUtil::writeFile(m_fake.dataDir() / L"PBRNIFPatcher/pgbounds.json",
                             R"([{"match_diffuse": "pgbounds\\twig", "delete": true}])");
         std::filesystem::create_directories(outDir());
 
@@ -1050,10 +1053,10 @@ TEST_F(PGPatcherObjectBoundsTest,
        TreeAndGrassRecordsGetTheBoundsOfTheirMeshWhenAsked)
 {
     const auto plugin = patchAndSave(true);
-    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes\\pgbounds\\stone.nif"));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes\\pgbounds\\wood.nif"));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes\\pgbounds\\forest.nif"));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"meshes\\pgbounds\\plain.nif"));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes/pgbounds/stone.nif"));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes/pgbounds/wood.nif"));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / L"meshes/pgbounds/forest.nif"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"meshes/pgbounds/plain.nif"));
     expectRecalculatedBounds(plugin);
 }
 
@@ -1061,7 +1064,7 @@ TEST_F(PGPatcherObjectBoundsTest,
        NoRecordIsUpdatedWithoutTheOption)
 {
     const auto plugin = patchAndSave(false);
-    EXPECT_TRUE(std::filesystem::exists(outDir() / L"meshes\\pgbounds\\stone.nif"));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / L"meshes/pgbounds/stone.nif"));
     EXPECT_FALSE(std::filesystem::exists(plugin)); // no record changed
 }
 
@@ -1219,12 +1222,12 @@ protected:
                  L"textures\\pglitemode\\wood_n.dds",
                  L"textures\\pglitemode\\wood_p.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(m_fake.dataDir() / texture, 16, 16);
+            TestUtil::DDSBuilder::writeDDS(m_fake.dataDir() / PGGamePath::toNative(texture), 16, 16);
         }
         for (const auto* path : { staticPath, addonPath, unusedPath, shapeDataPath, facegenPath }) {
             NIFBuilder builder;
             builder.addShape("Shape", slots(L"textures\\pglitemode\\wood.dds", L"textures\\pglitemode\\wood_n.dds"));
-            builder.save(m_fake.dataDir() / path);
+            builder.save(m_fake.dataDir() / PGGamePath::toNative(path));
         }
 
         PluginBuilder master("Skyrim.esm", true);
@@ -1270,7 +1273,7 @@ protected:
     /// @brief Whether the shape of an output mesh carries a stock marker block.
     [[nodiscard]] bool hasMarker(const std::filesystem::path& relPath) const
     {
-        auto nif = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / relPath), false);
+        auto nif = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(outDir() / PGGamePath::toNative(relPath)), false);
         return PatcherMeshPreStockMarker::findMarker(nif, *nif.GetShapes().at(0)) != nullptr;
     }
 };
@@ -1284,15 +1287,15 @@ TEST_F(PGPatcherPGLiteModeTest,
     PGGlobals::fileSaver().waitForCompletion();
 
     // The static's mesh is written, its shape with the block of its stock state.
-    ASSERT_TRUE(std::filesystem::exists(outDir() / staticPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(staticPath)));
     EXPECT_TRUE(hasMarker(staticPath));
 
     // The armor addon's mesh, the facegen head and the unused mesh (forceBasePatch or not) are not what the tools
     // read. The ShapeData mesh is left to its own option, which is off.
-    EXPECT_FALSE(std::filesystem::exists(outDir() / addonPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / facegenPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / unusedPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / shapeDataPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(addonPath)));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(unusedPath)));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(shapeDataPath)));
 
     // The diff lists the written meshes only.
     const auto diff = PGPatcher::diffJSON();
@@ -1307,10 +1310,10 @@ TEST_F(PGPatcherPGLiteModeTest,
     PGPatcher::patchMeshes(false, false, PGPlugin::defaultRecTypeSet(), true, false, true, true);
     PGGlobals::fileSaver().waitForCompletion();
 
-    ASSERT_TRUE(std::filesystem::exists(outDir() / staticPath));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / shapeDataPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(staticPath)));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(shapeDataPath)));
     EXPECT_TRUE(hasMarker(shapeDataPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / addonPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(addonPath)));
 }
 
 TEST_F(PGPatcherPGLiteModeTest,
@@ -1319,9 +1322,9 @@ TEST_F(PGPatcherPGLiteModeTest,
     // Statics are not allowed, so only the ShapeData mesh is written.
     PGPatcher::patchMeshes(false, false, { PGPlugin::ModelRecordType::ArmorAddon }, true, false, true, true);
     PGGlobals::fileSaver().waitForCompletion();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / staticPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / addonPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / shapeDataPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(staticPath)));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(addonPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(shapeDataPath)));
 }
 
 TEST_F(PGPatcherPGLiteModeTest,
@@ -1330,9 +1333,9 @@ TEST_F(PGPatcherPGLiteModeTest,
     // Not even when every mesh is forced through the base patch.
     PGPatcher::patchMeshes(false, true, PGPlugin::defaultRecTypeSet(), true, false, false, false);
     PGGlobals::fileSaver().waitForCompletion();
-    EXPECT_TRUE(std::filesystem::exists(outDir() / staticPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / facegenPath));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / shapeDataPath));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(staticPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(shapeDataPath)));
     EXPECT_FALSE(PGPatcher::patchMeta().contains(shapeDataPath));
 }
 
@@ -1341,14 +1344,14 @@ TEST_F(PGPatcherPGLiteModeTest,
 {
     PGPatcher::patchMeshes(false, false, PGPlugin::defaultRecTypeSet(), true, false, true, false);
     PGGlobals::fileSaver().waitForCompletion();
-    ASSERT_TRUE(std::filesystem::exists(outDir() / staticPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(staticPath)));
     EXPECT_FALSE(hasMarker(staticPath));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / addonPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(addonPath)));
     EXPECT_FALSE(hasMarker(addonPath));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / facegenPath));
-    ASSERT_TRUE(std::filesystem::exists(outDir() / shapeDataPath));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(facegenPath)));
+    ASSERT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(shapeDataPath)));
     EXPECT_TRUE(hasMarker(shapeDataPath)); // BodySlide ShapeData always carries one
-    EXPECT_FALSE(std::filesystem::exists(outDir() / unusedPath));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / PGGamePath::toNative(unusedPath)));
 }
 
 TEST(PGPatcherUseFilterTest,
@@ -1379,11 +1382,11 @@ TEST_F(PGPatcherTest,
     // The stone has a parallax and a complex material map, the wood a parallax map, the plain mesh neither, and the
     // shared mesh a shape that PG_IGNORE keeps out.
     for (const auto* path : { stonePath, woodPath, plainPath, sharedPath }) {
-        auto staged = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / path), false);
+        auto staged = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / PGGamePath::toNative(path)), false);
         const auto shapes = PGPatcher::shapeMatches(
             path, &staged, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, { });
 
-        auto patched = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / path), false);
+        auto patched = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / PGGamePath::toNative(path)), false);
         const auto meta = runPipeline(patched);
         ASSERT_EQ(shapes.size(), meta.shapeMeta.size()) << TestUtil::pathToUTF8(path);
         for (size_t i = 0; i < shapes.size(); i++) {
@@ -1404,7 +1407,7 @@ TEST_F(PGPatcherTest,
     }
 
     // The matches the comparison covers are real ones.
-    auto stone = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / stonePath), false);
+    auto stone = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / PGGamePath::toNative(stonePath)), false);
     const auto stoneShapes = PGPatcher::shapeMatches(
         stonePath, &stone, PGPlugin::MeshUseAttributes(), false, PGPlugin::ModelRecordType::Unknown, { });
     ASSERT_EQ(stoneShapes.size(), 1U);
@@ -1414,7 +1417,7 @@ TEST_F(PGPatcherTest,
     EXPECT_EQ(stoneShapes.front().slots.at(0), L"textures\\pgtest\\stone.dds");
 
     // An alternate texture of the use is what the patchers are asked about.
-    auto wood = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / woodPath), false);
+    auto wood = PGNIFUtil::loadNIFFromBytes(FileUtil::fileBytes(dataDir() / PGGamePath::toNative(woodPath)), false);
     const std::unordered_map<unsigned, PGTypes::TextureSet> alternateTextures
         = { { 0, slots(L"textures\\pgtest\\stone.dds", L"textures\\pgtest\\stone_n.dds") } };
     const auto woodShapes = PGPatcher::shapeMatches(

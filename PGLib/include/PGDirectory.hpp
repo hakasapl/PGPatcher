@@ -9,7 +9,7 @@
 #include "util/TaskQueue.hpp"
 #include "util/TaskTracker.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -24,7 +24,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <winnt.h>
 
 class PGModManager;
 

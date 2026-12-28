@@ -2,7 +2,7 @@
 
 #include "patchers/base/PatcherTextureGlobal.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <filesystem>
 #include <string>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <array>
 #include <chrono>
@@ -197,14 +197,17 @@ private:
     //
 
     /**
-     * @brief Whether a DirectXTex result says a file that is there could not be opened or read, as opposed to not
-     * being a DDS file or not being there.
+     * @brief Whether a failed DirectXTex file read was a file that is there but could not be opened or read, as opposed
+     * to not being a DDS file or not being there. Where DirectXTex reports every file failure alike, a file that is
+     * there and cannot be opened is one.
      *
-     * @param hr the result of a DirectXTex file function
+     * @param hr the failed result of a DirectXTex file function
+     * @param fullPath the file it read
      * @return true if the file system failed on a file that is there; false for a missing file, a file that is no DDS
      * or any other result
      */
-    [[nodiscard]] static bool isFileReadError(HRESULT hr);
+    [[nodiscard]] static bool isFileReadError(HRESULT hr,
+                                              const std::filesystem::path& fullPath);
 
     /**
      * @brief Remember a failed metadata read for the retry interval, see getDDSMetadata().

@@ -1,14 +1,15 @@
 # PGPatcher
 
-C++20 on the MSVC toolchain, CMake + vcpkg. Six modules: `PGLib` (the shared library holding
+C++20 on the MSVC toolchain, CMake + vcpkg; everything but the GUI and `PGLite` also builds on Linux
+(CONTRIBUTING.md, Linux). Six modules: `PGLib` (the shared library holding
 most logic), `PGPatcher` (wxWidgets GUI), `PGTools` (CLI), `PGMutagen` (C#/.NET plugin access via
 a C++ wrapper), `PGTests` (googletest unit tests for `PGLib` and `PGMutagen`) and `PGLite` (the
 SKSE runtime patcher: a standalone static configure on CommonLibSSE-NG that compiles the shared
 `PGLib` sources a second time, see `PGLite/DESIGN.md` and `PGLite/README.md`; it has no unit tests
 of its own). `external/` holds submodules and is never edited or linted.
 
-The unit tests build with everything else into `bin/pgtests.exe`, which has to run
-from that `bin` folder (it delay loads the .NET host from `bin/dotnetlib`). Tests that need the vanilla Skyrim
+The unit tests build with everything else into `bin/pgtests.exe` (`bin/pgtests` on Linux), which has to run
+from that `bin` folder (it loads the .NET host from `bin/dotnetlib`). Tests that need the vanilla Skyrim
 installation skip when it is not available. Changes to `PGLib` or `PGMutagen` come with
 tests; the helpers in `PGTests/include` generate NIFs, DDS textures, BSAs, plugins and a fake game
 folder, so no game assets are checked in — see `CONTRIBUTING.md`. Note that tests express an

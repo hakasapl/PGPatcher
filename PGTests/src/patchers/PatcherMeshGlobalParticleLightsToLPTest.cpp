@@ -49,7 +49,7 @@ protected:
     static constexpr const wchar_t* meshPath = L"meshes\\a\\lamp.nif";
 
     [[nodiscard]] std::filesystem::path outDir() const { return m_dir / L"Output"; }
-    [[nodiscard]] std::filesystem::path outputJSON() const { return outDir() / L"LightPlacer\\parallaxgen.json"; }
+    [[nodiscard]] std::filesystem::path outputJSON() const { return outDir() / L"LightPlacer/parallaxgen.json"; }
 
     void SetUp() override
     {

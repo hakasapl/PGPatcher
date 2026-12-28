@@ -173,6 +173,7 @@ private:
         bool isGenerated = false;
         int64_t mtime = 0; /**< Loose files: last write time (file_time_type ticks) */
         uint64_t size = 0; /**< Loose files: size in bytes */
+        std::filesystem::path diskPath; /**< Loose files: the file on disk, in the case of the listing */
 
         [[nodiscard]] nlohmann::json diagJSON() const
         {
@@ -280,6 +281,13 @@ public:
      * @return std::filesystem::path absolute path to the generated directory
      */
     [[nodiscard]] std::filesystem::path generatedPath() const;
+
+    /**
+     * @brief The file a generated game path is written to on disk.
+     *
+     * @param relPath Game path of the file
+     */
+    [[nodiscard]] std::filesystem::path generatedFilePath(const std::filesystem::path& relPath) const;
 
     /**
      * @brief Reads a file of the load order, from the data folder, the output folder (generated files) or its archive.
@@ -560,20 +568,23 @@ private:
      * @param isGenerated whether the file is a generated file
      * @param mtime loose file last write time (file_time_type ticks), 0 if unknown
      * @param size loose file size in bytes, 0 if unknown
+     * @param diskPath loose file on disk, empty for others
      */
     void updateFileMap(const std::filesystem::path& filePath,
                        std::shared_ptr<BSAFile> bsaFile,
                        const bool& isGenerated = false,
                        const int64_t& mtime = 0,
-                       const uint64_t& size = 0);
+                       const uint64_t& size = 0,
+                       const std::filesystem::path& diskPath = { });
 
     /**
      * @brief Convert a list of wstrings to a LPCWSTRs
      *
      * @param original original list of wstrings to convert
-     * @return std::vector<LPCWSTR> list of LPCWSTRs
+     * @return std::vector<const wchar_t*> list of LPCWSTRs
      */
-    [[nodiscard]] static std::vector<LPCWSTR> convertWStringToLPCWSTRVector(const std::vector<std::wstring>& original);
+    [[nodiscard]] static std::vector<const wchar_t*>
+    convertWStringToLPCWSTRVector(const std::vector<std::wstring>& original);
 
     /**
      * @brief Checks whether any glob in the list matches a string, trying the glob that matched last time first.
@@ -583,9 +594,9 @@ private:
      * @param globList List of globs to check
      * @return true if any glob matched
      */
-    static bool checkGlob(const LPCWSTR& str,
-                          LPCWSTR& winningGlob,
-                          const std::vector<LPCWSTR>& globList);
+    static bool checkGlob(const wchar_t* const& str,
+                          const wchar_t*& winningGlob,
+                          const std::vector<const wchar_t*>& globList);
 
     /**
      * @brief Reads one value from an INI file. Section and key are compared without regard to case, ';' and '#' start

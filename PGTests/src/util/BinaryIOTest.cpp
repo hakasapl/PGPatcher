@@ -143,7 +143,7 @@ TEST(BinaryIOTest,
      SaveToFileWritesAtomicallyAndCreatesFolders)
 {
     const TestUtil::TempDir dir;
-    const auto target = dir / L"sub\\folder\\cache.bin";
+    const auto target = dir / L"sub/folder/cache.bin";
 
     BinaryIO::Writer writer;
     writer.writeString("first");
@@ -152,7 +152,7 @@ TEST(BinaryIOTest,
               std::string("\x05\x00\x00\x00"
                           "first",
                           9));
-    EXPECT_FALSE(std::filesystem::exists(dir / L"sub\\folder\\cache.bin.tmp"));
+    EXPECT_FALSE(std::filesystem::exists(dir / L"sub/folder/cache.bin.tmp"));
 
     // Saving again replaces the existing file.
     BinaryIO::Writer second;
@@ -162,7 +162,7 @@ TEST(BinaryIOTest,
               std::string("\x07\x00\x00\x00"
                           "second!",
                           11));
-    EXPECT_FALSE(std::filesystem::exists(dir / L"sub\\folder\\cache.bin.tmp"));
+    EXPECT_FALSE(std::filesystem::exists(dir / L"sub/folder/cache.bin.tmp"));
 }
 
 TEST(BinaryIOTest,
@@ -173,7 +173,7 @@ TEST(BinaryIOTest,
 
     // The parent of the target is a file, so nothing can be created below it.
     const BinaryIO::Writer writer;
-    EXPECT_FALSE(writer.saveToFile(dir / L"afile\\cache.bin"));
+    EXPECT_FALSE(writer.saveToFile(dir / L"afile/cache.bin"));
     EXPECT_EQ(TestUtil::readFile(dir / L"afile"), "x");
 }
 

@@ -16,6 +16,7 @@
 #include "Geometry.hpp"
 #include "NifFile.hpp"
 #include "Shaders.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/common.h>
@@ -125,11 +126,11 @@ protected:
                  L"textures\\pbr\\c\\cloth_n.dds",
                  L"textures\\pbr\\c\\cloth_rmaos.dds",
              }) {
-            TestUtil::writeFile(dataDir() / texture, "DDS");
+            TestUtil::writeFile(dataDir() / PGGamePath::toNative(texture), "DDS");
         }
 
         // An array config exercising the matching rules and most attributes.
-        TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\a.json", R"([
+        TestUtil::writeFile(dataDir() / L"pbrnifpatcher/a.json", R"([
   {"texture": "a\\stone", "emissive": true, "parallax": true, "subsurface": true, "specular_level": 0.04,
    "roughness_scale": 1.5, "subsurface_color": [1, 0.5, 0.25], "subsurface_opacity": 0.8, "displacement_scale": 0.3,
    "zbuffer_write": false, "vertex_colors": true, "uv_scale": 2, "emissive_scale": 3,
@@ -146,18 +147,18 @@ protected:
   {"texture": "a\\missing"}
 ])");
         // An object config whose defaults fill in the entries.
-        TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\c.json",
+        TestUtil::writeFile(dataDir() / L"pbrnifpatcher/c.json",
                             R"({"default": {"specular_level": 0.1, "parallax": false},
     "entries": [{"texture": "c\\metal", "specular_level": 0.2}, {"texture": "c\\cloth"}]})");
         // A second entry for the stone from another config, an object without entries and a broken file.
-        TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\extra.json",
+        TestUtil::writeFile(dataDir() / L"pbrnifpatcher/extra.json",
                             R"([{"texture": "a\\stone", "specular_level": 0.5}])");
-        TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\odd.json", R"({"something": 1})");
-        TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\broken.json", "[{");
+        TestUtil::writeFile(dataDir() / L"pbrnifpatcher/odd.json", R"({"something": 1})");
+        TestUtil::writeFile(dataDir() / L"pbrnifpatcher/broken.json", "[{");
 
         m_shape = m_builder.addShape("Stone", slots(L"textures\\a\\stone.dds", L"textures\\a\\stone_n.dds"));
         m_shader = m_builder.lightingShader(m_shape);
-        m_builder.save(dataDir() / meshPath);
+        m_builder.save(dataDir() / PGGamePath::toNative(meshPath));
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), m_dir / L"Output");
         m_pgd->populateFileMap(false, false);
@@ -224,7 +225,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 {
     // Every entry but the last is not an object or has a key that selects shapes or textures with a value of another
     // type. Each of them used to throw, while loading or while matching the first shape.
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\types.json", R"([
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/types.json", R"([
   {"match_diffuse": 5},
   {"texture": ["a\\stone"]},
   {"match_normal": true, "specular_level": 0.3},
@@ -238,9 +239,9 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 ])");
     // The defaults are merged into an entry before it is checked, and the values of an object holding the entries are
     // the entries.
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\defaults.json",
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/defaults.json",
                         R"({"default": {"path_contains": 5}, "entries": [{"texture": "c\\metal"}]})");
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\entries.json",
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/entries.json",
                         R"({"default": {}, "entries": {"texture": "c\\cloth"}})");
     m_pgd->populateFileMap(false, false);
     ASSERT_NO_THROW(PatcherMeshShaderTruePBR::loadStatics(
@@ -526,7 +527,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
        ACoatColorThatIsNotAnArrayIsIgnored)
 {
     // An object with three members passes the size check of the coat color.
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\coat.json",
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/coat.json",
                         R"([{"texture": "a\\stone", "multilayer": true, "coat_color": {"r": 1, "g": 0, "b": 0},
                              "coat_strength": 0.7}])");
     m_pgd->populateFileMap(false, false);
@@ -573,7 +574,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
        EntriesAfterADeleteEntryAreNotApplied)
 {
     TestUtil::writeFile(
-        dataDir() / L"pbrnifpatcher\\delete.json",
+        dataDir() / L"pbrnifpatcher/delete.json",
         R"([{"texture": "b\\brick", "delete": true}, {"path_contains": "b\\", "specular_level": 0.5}])");
     m_pgd->populateFileMap(false, false);
     PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\delete.json" }, false);
@@ -610,7 +611,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 TEST_F(PatcherMeshShaderTruePBRTest,
        ADeletedShapeLeavesTheAlphaPropertyItSharesWithAnIgnoredShape)
 {
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\delete.json", R"([{"texture": "b\\brick", "delete": true}])");
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/delete.json", R"([{"texture": "b\\brick", "delete": true}])");
     m_pgd->populateFileMap(false, false);
     PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\delete.json" }, false);
 
@@ -649,7 +650,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     EXPECT_FALSE(PGNIFUtil::hasShaderFlag(m_shader, nifly::SLSF2_MULTI_LAYER_PARALLAX));
 
     // Geometry attributes: an entry with smoothing, automatic UVs and vertex color changes.
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\geometry.json",
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/geometry.json",
                         R"([{"texture": "a\\stone", "smooth_angle": 60, "auto_uv": 2, "vertex_colors": true,
                              "vertex_color_lum_mult": 0.5, "vertex_color_sat_mult": 0.5}])");
     m_pgd->populateFileMap(false, false);
@@ -687,7 +688,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     const std::vector<uint32_t> removedVariables { envMapScale, glossiness, specularStrength };
     const std::vector<uint32_t> colors { 0, 1 };
 
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\envmap.json",
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/envmap.json",
                         R"([{"texture": "a\\stone"}, {"texture": "c\\metal", "multilayer": true}])");
     m_pgd->populateFileMap(false, false);
     PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\envmap.json" }, false);
@@ -787,7 +788,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
     m_builder.nif().AssignExtraData(locked, std::move(lockedNormals));
     const float half = std::sqrt(0.5F);
     m_builder.nif().SetNormalsForShape(folded, std::vector<nifly::Vector3>(4, { -half, 0, half }));
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\smooth.json", R"([{"texture": "a\\stone", "smooth_angle": 60}])");
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/smooth.json", R"([{"texture": "a\\stone", "smooth_angle": 60}])");
     m_pgd->populateFileMap(false, false);
     PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\smooth.json" }, false);
     PatcherMeshShaderTruePBR patcher(meshPath, &m_builder.nif());
@@ -830,7 +831,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 TEST_F(PatcherMeshShaderTruePBRTest,
        AlphaPropertyEntriesChangeCreateAndDeleteTheAlphaProperty)
 {
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\alpha.json", R"([
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/alpha.json", R"([
   {"texture": "a\\stone", "alphaprop_flags": 4845, "alphaprop_thresh": 64},
   {"texture": "c\\metal", "alphaprop_delete": true},
   {"texture": "c\\metal", "alphaprop_create": true},
@@ -942,7 +943,7 @@ TEST_F(PatcherMeshShaderTruePBRTest,
        LoadStaticsRecordsWhereEachEntryComesFrom)
 {
     // The position among the entries of its file, skipped entries counted, so an editor finds the entry again.
-    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\skips.json", R"([5, {"texture": "c\\metal"}])");
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher/skips.json", R"([5, {"texture": "c\\metal"}])");
     m_pgd->populateFileMap(false, false);
     PatcherMeshShaderTruePBR::loadStatics(
         { L"pbrnifpatcher\\a.json", L"pbrnifpatcher\\c.json", L"pbrnifpatcher\\skips.json" }, false);

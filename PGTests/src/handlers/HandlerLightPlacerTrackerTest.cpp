@@ -31,7 +31,7 @@ protected:
 
     void SetUp() override
     {
-        TestUtil::writeFile(dataDir() / L"lightplacer\\a.json",
+        TestUtil::writeFile(dataDir() / L"lightplacer/a.json",
                             R"([
   {"models": ["clutter\\lamp.nif", "Armor\\IRON\\cuirass.nif"], "lights": []},
   {"lights": []},
@@ -39,14 +39,14 @@ protected:
   {"models": [1, "clutter\\candle.nif"]},
   "a string entry"
 ])");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\b.json", R"([{"models": ["clutter\\lamp.nif"]}])");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\object.json", R"({"models": ["clutter\\lamp.nif"]})");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\bom.json",
+        TestUtil::writeFile(dataDir() / L"lightplacer/b.json", R"([{"models": ["clutter\\lamp.nif"]}])");
+        TestUtil::writeFile(dataDir() / L"lightplacer/object.json", R"({"models": ["clutter\\lamp.nif"]})");
+        TestUtil::writeFile(dataDir() / L"lightplacer/bom.json",
                             "\xEF\xBB\xBF[{\"models\": [\"clutter\\\\lamp.nif\"]}]");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\trailing.json",
+        TestUtil::writeFile(dataDir() / L"lightplacer/trailing.json",
                             R"([{"models": ["clutter\\lamp.nif"]}] trailing)");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\broken.json", "[{,");
-        TestUtil::writeFile(dataDir() / L"lightplacer\\unchanged.json", R"([{"models": ["clutter\\other.nif"]}])");
+        TestUtil::writeFile(dataDir() / L"lightplacer/broken.json", "[{,");
+        TestUtil::writeFile(dataDir() / L"lightplacer/unchanged.json", R"([{"models": ["clutter\\other.nif"]}])");
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), outDir());
         m_pgd->populateFileMap(false, false);
@@ -104,7 +104,7 @@ TEST_F(HandlerLightPlacerTrackerTest,
                                                 L"meshes\\_pgpatcher_dups\\1\\clutter\\unknown.nif");
     HandlerLightPlacerTracker::finalize();
 
-    const auto a = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer\\a.json"));
+    const auto a = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer/a.json"));
     ASSERT_TRUE(a.is_array());
     ASSERT_EQ(a.size(), 5U);
     EXPECT_EQ(a[0]["models"],
@@ -117,18 +117,18 @@ TEST_F(HandlerLightPlacerTrackerTest,
     EXPECT_EQ(a[3]["models"], nlohmann::json({ 1, "clutter\\candle.nif", "_pgpatcher_dups\\1\\clutter\\candle.nif" }));
     EXPECT_EQ(a[4], "a string entry");
 
-    const auto b = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer\\b.json"));
+    const auto b = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer/b.json"));
     EXPECT_EQ(b[0]["models"], nlohmann::json({ "clutter\\lamp.nif", "_pgpatcher_dups\\1\\clutter\\lamp.nif" }));
 
     // The file with trailing text is accepted like Light Placer accepts it, and is written without that text.
-    const auto trailing = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer\\trailing.json"));
+    const auto trailing = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer/trailing.json"));
     EXPECT_EQ(trailing[0]["models"], nlohmann::json({ "clutter\\lamp.nif", "_pgpatcher_dups\\1\\clutter\\lamp.nif" }));
 
     // Files nothing changed are not written, and neither are the rejected ones.
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\unchanged.json"));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\object.json"));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\bom.json"));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\broken.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/unchanged.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/object.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/bom.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/broken.json"));
 }
 
 TEST_F(HandlerLightPlacerTrackerTest,
@@ -136,21 +136,21 @@ TEST_F(HandlerLightPlacerTrackerTest,
 {
     HandlerLightPlacerTracker::init(allJSONs());
     HandlerLightPlacerTracker::finalize();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\a.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/a.json"));
 
     // Nothing is tracked anymore, so nothing is written.
     HandlerLightPlacerTracker::handleNIFCreated(L"meshes\\clutter\\lamp.nif",
                                                 L"meshes\\_pgpatcher_dups\\1\\clutter\\lamp.nif");
     HandlerLightPlacerTracker::finalize();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\a.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/a.json"));
 
     // Initializing again starts from the files on disk.
     HandlerLightPlacerTracker::init({ L"lightplacer\\b.json" });
     HandlerLightPlacerTracker::handleNIFCreated(L"meshes\\clutter\\lamp.nif",
                                                 L"meshes\\_pgpatcher_dups\\3\\clutter\\lamp.nif");
     HandlerLightPlacerTracker::finalize();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\a.json"));
-    const auto b = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer\\b.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/a.json"));
+    const auto b = nlohmann::json::parse(TestUtil::readFile(outDir() / L"lightplacer/b.json"));
     EXPECT_EQ(b[0]["models"], nlohmann::json({ "clutter\\lamp.nif", "_pgpatcher_dups\\3\\clutter\\lamp.nif" }));
 }
 
@@ -162,7 +162,7 @@ TEST_F(HandlerLightPlacerTrackerTest,
 
     // A new data folder with its own global directory: the handler must not keep the old one.
     const TestUtil::TempDir other;
-    TestUtil::writeFile(other / L"Data\\lightplacer\\c.json", R"([{"models": ["clutter\\lamp.nif"]}])");
+    TestUtil::writeFile(other / L"Data/lightplacer/c.json", R"([{"models": ["clutter\\lamp.nif"]}])");
     PGDirectory otherPgd(other / L"Data", other / L"Output");
     otherPgd.populateFileMap(false, false);
     PGGlobals::setPGD(&otherPgd);
@@ -171,8 +171,8 @@ TEST_F(HandlerLightPlacerTrackerTest,
     HandlerLightPlacerTracker::handleNIFCreated(L"meshes\\clutter\\lamp.nif",
                                                 L"meshes\\_pgpatcher_dups\\1\\clutter\\lamp.nif");
     HandlerLightPlacerTracker::finalize();
-    EXPECT_TRUE(std::filesystem::exists(other / L"Output\\lightplacer\\c.json"));
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer\\c.json"));
+    EXPECT_TRUE(std::filesystem::exists(other / L"Output/lightplacer/c.json"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"lightplacer/c.json"));
 
     PGGlobals::setPGD(m_pgd.get());
 }
@@ -182,13 +182,13 @@ TEST_F(HandlerLightPlacerTrackerTest,
 {
     // The parser is also what the PGLite runtime reads the configs with.
     nlohmann::json parsed;
-    EXPECT_TRUE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer\\a.json", parsed));
+    EXPECT_TRUE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer/a.json", parsed));
     EXPECT_EQ(parsed.size(), 5U);
-    EXPECT_TRUE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer\\trailing.json", parsed));
+    EXPECT_TRUE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer/trailing.json", parsed));
     EXPECT_EQ(parsed.size(), 1U);
-    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer\\object.json", parsed));
-    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer\\bom.json", parsed));
-    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer\\broken.json", parsed));
+    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer/object.json", parsed));
+    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer/bom.json", parsed));
+    EXPECT_FALSE(HandlerLightPlacerTracker::parseLightPlacerJSON(dataDir() / L"lightplacer/broken.json", parsed));
 }
 
 TEST(HandlerLightPlacerModelKeyTest,

@@ -4,7 +4,8 @@
 #include <filesystem>
 #include <string>
 #include <vector>
-#include <windows.h>
+
+#include "util/Platform.hpp"
 
 // Steam game ID definitions.
 enum class SteamGameID : int {
@@ -12,8 +13,6 @@ enum class SteamGameID : int {
     SkyrimVR = 611670,
     EnderalSE = 976620,
 };
-
-constexpr unsigned regBufferSize = 1024;
 
 /**
  * @brief Represents a Bethesda RPG game installation, tracking the game type and paths,
@@ -185,7 +184,7 @@ private:
     [[nodiscard]] static std::filesystem::path gameAppdataSystemPath(const GameType& type);
 
     // Gets the system path for a folder (from windows.h).
-    static std::filesystem::path systemPath(const GUID& folderID);
+    static std::filesystem::path systemPath(Platform::KnownFolder folder);
 
     [[nodiscard]] static std::string gameRegistryPath(const GameType& type);
 };

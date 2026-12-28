@@ -17,7 +17,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 namespace {
 
@@ -153,12 +152,12 @@ TEST(MO2DataFolderTest,
     // Size and write time are the winner's.
     const auto& x = fileOf(view, L"meshes\\x.nif");
     EXPECT_EQ(x.size, 9U);
-    EXPECT_EQ(x.mtime, writeTime(mo2.overwriteDir() / L"meshes\\x.nif"));
+    EXPECT_EQ(x.mtime, writeTime(mo2.overwriteDir() / L"meshes/x.nif"));
     EXPECT_FALSE(x.isHidden);
     EXPECT_FALSE(x.isInHiddenFolder);
     const auto& real = fileOf(view, L"meshes\\real.nif");
     EXPECT_EQ(real.size, 4U);
-    EXPECT_EQ(real.mtime, writeTime(mo2.dataDir() / L"meshes\\real.nif"));
+    EXPECT_EQ(real.mtime, writeTime(mo2.dataDir() / L"meshes/real.nif"));
 
     // As a source of loose files, every file is visited once.
     std::size_t visited = 0;
@@ -221,11 +220,10 @@ TEST(MO2DataFolderTest,
     mo2.addModFile(L"Mod", L"meshes\\.dot\\h.nif");
     mo2.addModFile(L"Mod", L"meshes\\.dotfile.nif");
     mo2.addModFile(L"Mod", L"meshes\\attr.nif");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"Mod\\meshes\\attr.nif").c_str(), FILE_ATTRIBUTE_HIDDEN));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"Mod/meshes/attr.nif"));
     mo2.addModFile(L"Mod", L"meshes\\hdir\\in.nif");
     mo2.addModFile(L"Mod", L"meshes\\hdir\\deeper\\in.nif");
-    ASSERT_TRUE(SetFileAttributesW((mo2.modsDir() / L"Mod\\meshes\\hdir").c_str(),
-                                   FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_DIRECTORY));
+    ASSERT_TRUE(TestUtil::setHidden(mo2.modsDir() / L"Mod/meshes/hdir"));
     mo2.addModFile(L"Mod", L"meshes\\plain.nif");
     mo2.addDataFile(L"meshes\\.datadot\\d.nif");
 

@@ -18,10 +18,13 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 # Executable
 #
 set(EXE_NAME "pgtools")
+if(WIN32)
+    set(RESOURCES ${CMAKE_CURRENT_BINARY_DIR}/resources/meta.rc)
+endif()
 add_executable(${EXE_NAME}
     ${SOURCES}
     ${HEADERS}
-    ${CMAKE_CURRENT_BINARY_DIR}/resources/meta.rc
+    ${RESOURCES}
 )
 
 # Delay load c# wrapper

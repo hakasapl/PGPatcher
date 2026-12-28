@@ -1,5 +1,8 @@
 #include "PGDirectory.hpp"
 
+#include "pgutil/PGGamePath.hpp"
+#include "util/Platform.hpp"
+
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPlugin.hpp"
@@ -19,7 +22,7 @@
 
 #include "NifFile.hpp"
 #include "Shaders.hpp"
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 #include <boost/algorithm/string.hpp>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
@@ -37,14 +40,12 @@
 #include <map>
 #include <mutex>
 #include <shared_mutex>
-#include <shlwapi.h>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <winnt.h>
 
 namespace {
 
@@ -94,7 +95,7 @@ void PGDirectory::findFiles()
         throw std::runtime_error("File map was not populated");
 
     for (const auto& [path, file] : fileMap) {
-        const auto& firstPath = path.begin()->wstring();
+        const auto firstPath = PGGamePath::topFolder(path.wstring());
         const auto extension = path.extension().wstring();
         if (boost::iequals(firstPath, "textures") && boost::iequals(extension, L".dds")) {
             if (!isPathAscii(path)) {
@@ -495,11 +496,12 @@ void PGDirectory::applyCMClassification(const std::filesystem::path& texture,
 bool PGDirectory::checkGlobMatchInVector(const std::wstring& check,
                                          const std::vector<std::wstring>& list)
 {
-    // Convert wstring to LPCWSTR.
-    LPCWSTR checkCstr = check.c_str();
+    // Convert wstring to const wchar_t*.
+    const wchar_t* checkCstr = check.c_str();
 
     // Check if string matches any glob.
-    return std::ranges::any_of(list, [&](const std::wstring& glob) { return PathMatchSpecW(checkCstr, glob.c_str()); });
+    return std::ranges::any_of(
+        list, [&](const std::wstring& glob) { return Platform::matchesGlob(checkCstr, glob.c_str()); });
 }
 
 TaskTracker::Result PGDirectory::mapTexturesFromNIF(const std::filesystem::path& nifPath,
@@ -529,12 +531,12 @@ TaskTracker::Result PGDirectory::mapTexturesFromNIF(const std::filesystem::path&
     } else if (multithreading) {
         m_meshUseMappingQueue.queueTask([this, nifPath] {
             // Send job to find mesh uses for this mesh.
-            const auto modelUses = PGPlugin::modelUses(nifPath);
+            const auto modelUses = PGPlugin::modelUses(nifPath.wstring());
             updateNifCache(nifPath, modelUses);
         });
     } else {
         // Send job to find mesh uses for this mesh.
-        const auto modelUses = PGPlugin::modelUses(nifPath);
+        const auto modelUses = PGPlugin::modelUses(nifPath.wstring());
         updateNifCache(nifPath, modelUses);
     }
 

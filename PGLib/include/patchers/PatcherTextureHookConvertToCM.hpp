@@ -2,7 +2,7 @@
 
 #include "patchers/base/PatcherTextureHook.hpp"
 
-#include <DirectXTex.h>
+#include "util/DirectXTexInclude.hpp"
 
 #include <cstdint>
 #include <filesystem>

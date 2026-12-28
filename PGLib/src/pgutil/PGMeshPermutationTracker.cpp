@@ -2,6 +2,7 @@
 
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "pgutil/PGMaterialState.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
@@ -417,7 +418,7 @@ auto PGMeshPermutationTracker::saveMeshes(const bool& shouldUpdateBounds,
 
     // Nothing is written over an existing output.
     for (size_t i = 0; i < m_outputMeshes.size(); i++) {
-        const auto meshFilename = pgd->generatedPath() / meshPath(m_origMeshPath, m_ignoreBaseMesh ? i + 1 : i);
+        const auto meshFilename = pgd->generatedFilePath(meshPath(m_origMeshPath, m_ignoreBaseMesh ? i + 1 : i));
         if (std::filesystem::exists(meshFilename))
             throw std::runtime_error("Output mesh file already exists: " + meshFilename.string());
     }
@@ -434,7 +435,7 @@ auto PGMeshPermutationTracker::saveMeshes(const bool& shouldUpdateBounds,
     for (size_t i = 0; i < serialized.size(); i++) {
         const auto& curOutput = serialized.at(i);
         const size_t curIndex = m_ignoreBaseMesh ? i + 1 : i;
-        const auto meshFilename = pgd->generatedPath() / curOutput.result.meshPath;
+        const auto meshFilename = pgd->generatedFilePath(curOutput.result.meshPath);
 
         // Create directories if required.
         std::filesystem::create_directories(meshFilename.parent_path());
@@ -819,11 +820,11 @@ std::filesystem::path PGMeshPermutationTracker::meshPath(const std::filesystem::
         return nifPath;
 
     // Different from mesh which means duplicate is needed.
-    std::filesystem::path newNIFPath;
-    auto it = nifPath.begin();
-    newNIFPath /= *it++ / "_pgpatcher_dups" / std::to_wstring(index);
-    while (it != nifPath.end())
-        newNIFPath /= *it++;
+    const std::wstring path = nifPath.wstring();
+    const std::wstring top = PGGamePath::topFolder(path);
+    std::wstring newNIFPath = top + L"\\_pgpatcher_dups\\" + std::to_wstring(index);
+    if (top.size() < path.size())
+        newNIFPath += path.substr(top.size());
 
     return newNIFPath;
 }

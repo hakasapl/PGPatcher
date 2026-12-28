@@ -4,6 +4,7 @@
 #include "PGPlugin.hpp"
 #include "common/BethesdaGame.hpp"
 #include "pgutil/PGEnums.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "util/StringUtil.hpp"
 
 #include <nlohmann/json.hpp>
@@ -75,6 +76,10 @@ void PGParams::readJSON(const nlohmann::json& paramsJSON)
         paramsJSON["output"]["zip"].get_to<bool>(output.zip);
     if (paramsJSON.contains("output") && paramsJSON["output"].contains("pluginlang"))
         output.pluginLang = PGPlugin::pluginLangFromString(paramsJSON["output"]["pluginlang"].get<std::string>());
+
+    // The folders of this machine, spelled with backslashes in the config (replaceForwardSlashes())
+    for (auto* const dir : { &game.dir, &modManager.mo2InstanceDir, &output.dir })
+        *dir = PGGamePath::toNative(*dir);
 
     // "processing".
     if (paramsJSON.contains("processing") && paramsJSON["processing"].contains("multithread"))

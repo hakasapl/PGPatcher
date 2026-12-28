@@ -12,6 +12,7 @@
 #include "common/BethesdaDirectory.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
 #include "pgutil/PGEnums.hpp"
+#include "pgutil/PGGamePath.hpp"
 #include "pgutil/PGMeshPermutationTracker.hpp"
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
@@ -70,14 +71,14 @@ protected:
                  L"textures\\a\\stone_p.dds",
                  L"textures\\a\\stone_m.dds",
              }) {
-            TestUtil::DDSBuilder::writeDDS(dataDir() / texture, 16, 16);
+            TestUtil::DDSBuilder::writeDDS(dataDir() / PGGamePath::toNative(texture), 16, 16);
         }
         TestUtil::NIFBuilder builder;
         PGTypes::TextureSet textures;
         textures[0] = L"textures\\a\\stone.dds";
         textures[1] = L"textures\\a\\stone_n.dds";
         builder.addShape("Stone", textures);
-        builder.save(dataDir() / meshPath);
+        builder.save(dataDir() / PGGamePath::toNative(meshPath));
         std::filesystem::create_directories(outDir());
 
         m_pgd = std::make_unique<PGDirectory>(dataDir(), outDir());
@@ -112,8 +113,8 @@ protected:
     /// @brief Writes the output a patch run of the stone would leave behind.
     void writeOutputs() const
     {
-        TestUtil::writeFile(outDir() / meshPath, "patched mesh");
-        TestUtil::DDSBuilder::writeDDS(outDir() / L"textures\\a\\stone_m.dds", 16, 16);
+        TestUtil::writeFile(outDir() / PGGamePath::toNative(meshPath), "patched mesh");
+        TestUtil::DDSBuilder::writeDDS(outDir() / L"textures/a/stone_m.dds", 16, 16);
     }
 
     /// @brief Records a complete patch run of the stone, as the patcher would while patching it.
@@ -301,15 +302,15 @@ TEST_F(PGRunCacheTest,
     EXPECT_EQ(record->meta.shapeMeta[0].second.matches[0].second[0].matchedPath, L"textures\\a\\stone_m.dds");
 
     // Nothing changed, so the mesh is skippable; stale outputs are removed, hook outputs are kept for now.
-    TestUtil::writeFile(outDir() / L"meshes\\a\\stale.nif", "stale");
+    TestUtil::writeFile(outDir() / L"meshes/a/stale.nif", "stale");
     PGRunCache::snapshotOutputDirectory();
     const PGRunCache::MeshUses recordedUses { { s_use, PGPlugin::MeshUseAttributes { } } };
     const auto skippable = PGRunCache::evaluateMeshes(meshes(recordedUses), false);
     EXPECT_EQ(skippable, (std::unordered_set<std::filesystem::path> { meshPath }));
     PGRunCache::pruneStaleOutputs(skippable);
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"meshes\\a\\stale.nif"));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / meshPath));
-    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures\\a\\stone_m.dds"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"meshes/a/stale.nif"));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / PGGamePath::toNative(meshPath)));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures/a/stone_m.dds"));
 
     // The generated texture is reused when its source is unchanged.
     EXPECT_TRUE(PGRunCache::tryReuseHookOutput(HookKind::ConvertToCM, L"textures\\a\\stone_p.dds"));
@@ -321,7 +322,7 @@ TEST_F(PGRunCacheTest,
     PGRunCache::carryOverRecord(meshPath);
     PGRunCache::carryOverRecord(L"meshes\\a\\other.nif");
     PGRunCache::finalizeHooks();
-    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures\\a\\stone_m.dds"));
+    EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures/a/stone_m.dds"));
     EXPECT_TRUE(m_pgd->textureMapConst(TextureSlots::EnvMask).contains(L"textures\\a\\stone"));
     ASSERT_TRUE(PGRunCache::finishRun(true));
     PGRunCache::initialize(cacheFile(), true, false);
@@ -336,7 +337,7 @@ TEST_F(PGRunCacheTest,
             .empty());
     EXPECT_TRUE(PGRunCache::evaluateMeshes(meshes(), false).empty()); // no uses at all
     EXPECT_FALSE(PGRunCache::evaluateMeshes(meshes(recordedUses), false).empty());
-    std::filesystem::remove(outDir() / meshPath);
+    std::filesystem::remove(outDir() / PGGamePath::toNative(meshPath));
     PGRunCache::snapshotOutputDirectory();
     EXPECT_TRUE(PGRunCache::evaluateMeshes(meshes(recordedUses), false).empty());
     PGRunCache::setConfigFingerprint(43);
@@ -401,7 +402,7 @@ TEST_F(PGRunCacheTest,
     PGRunCache::setConfigFingerprint(1);
     PGRunCache::snapshotOutputDirectory();
     PGRunCache::finalizeHooks();
-    EXPECT_FALSE(std::filesystem::exists(outDir() / L"textures\\a\\stone_m.dds"));
+    EXPECT_FALSE(std::filesystem::exists(outDir() / L"textures/a/stone_m.dds"));
     EXPECT_TRUE(TestLog::contains(spdlog::level::info, "removed 1 generated textures that are no longer needed"));
 }
 

@@ -32,7 +32,7 @@ void PGPlugin::initialize(const BethesdaGame& game,
     };
 
     PGMutagenWrapper::libInitialize(mutagenGameTypeMap.at(game.gameType()),
-                                    exePath,
+                                    exePath.wstring(),
                                     game.gameDataPath().wstring(),
                                     game.activePlugins(),
                                     static_cast<unsigned>(lang));

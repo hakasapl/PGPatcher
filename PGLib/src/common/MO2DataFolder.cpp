@@ -4,6 +4,7 @@
 #include "common/BethesdaDirectory.hpp"
 #include "util/FileUtil.hpp"
 #include "util/Logger.hpp"
+#include "util/Platform.hpp"
 #include "util/StringUtil.hpp"
 
 #include <boost/algorithm/string/case_conv.hpp>
@@ -28,177 +29,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 namespace {
-
-/**
- * @brief The volume GUID path of a folder: the folder's path with the mount point replaced by the volume name,
- * \\?\Volume{...}\. Empty when the volume cannot be determined.
- *
- * usvfs matches the paths of the calls it hooks against its tree by drive letter, so a volume GUID path reaches the
- * folder on disk: it is neither redirected nor merged with the files of the mods.
- */
-std::filesystem::path volumeGUIDPath(const std::filesystem::path& folder)
-{
-    std::wstring mount(MAX_PATH, L'\0');
-    if (!GetVolumePathNameW(folder.c_str(), mount.data(), MAX_PATH))
-        return { };
-    mount.resize(std::wcslen(mount.c_str()));
-
-    std::wstring volume(MAX_PATH, L'\0');
-    if (!GetVolumeNameForVolumeMountPointW(mount.c_str(), volume.data(), MAX_PATH))
-        return { };
-    volume.resize(std::wcslen(volume.c_str()));
-
-    const auto folderStr = folder.wstring();
-    if (!boost::istarts_with(folderStr, mount))
-        return { };
-
-    return volume + folderStr.substr(mount.size());
-}
-
-/// @brief Opens a directory for listing, INVALID_HANDLE_VALUE on failure.
-HANDLE openDirectory(const std::filesystem::path& path)
-{
-    return CreateFileW(path.c_str(),
-                       FILE_LIST_DIRECTORY,
-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                       nullptr,
-                       OPEN_EXISTING,
-                       FILE_FLAG_BACKUP_SEMANTICS,
-                       nullptr);
-}
-
-/// @brief The identity of an open file on its volume, nothing on failure.
-std::optional<FILE_ID_INFO> identityOfHandle(HANDLE handle)
-{
-    FILE_ID_INFO identity { };
-    if (!GetFileInformationByHandleEx(handle, FileIdInfo, &identity, sizeof(identity)))
-        return std::nullopt;
-
-    return identity;
-}
-
-/// @brief Whether two directories are the same one on disk, whatever the paths that opened them (a junction, a short
-/// name or a substituted drive spell the same folder differently).
-bool isSameDirectory(const std::filesystem::path& first,
-                     const std::filesystem::path& second)
-{
-    HANDLE firstHandle = openDirectory(first);
-    if (firstHandle == INVALID_HANDLE_VALUE)
-        return false;
-    const std::unique_ptr<void, decltype(&CloseHandle)> firstCloser(firstHandle, &CloseHandle);
-
-    HANDLE secondHandle = openDirectory(second);
-    if (secondHandle == INVALID_HANDLE_VALUE)
-        return false;
-    const std::unique_ptr<void, decltype(&CloseHandle)> secondCloser(secondHandle, &CloseHandle);
-
-    const auto firstIdentity = identityOfHandle(firstHandle);
-    const auto secondIdentity = identityOfHandle(secondHandle);
-    if (!firstIdentity || !secondIdentity)
-        return false;
-
-    return firstIdentity->VolumeSerialNumber == secondIdentity->VolumeSerialNumber
-        && std::ranges::equal(firstIdentity->FileId.Identifier, secondIdentity->FileId.Identifier);
-}
-
-/**
- * @brief Lists a directory through a handle on its volume GUID path, what the directory holds on disk.
- *
- * @param volumePath Volume GUID path of the directory.
- * @param path The directory's path as the process sees it, for the links in it.
- * @return The entries, as FileUtil::listDirectory() reports them, or nothing when the directory cannot be opened.
- */
-std::optional<std::vector<FileUtil::DirectoryEntry>> listDirectoryOnDisk(const std::filesystem::path& volumePath,
-                                                                         const std::filesystem::path& path)
-{
-    HANDLE handle = openDirectory(volumePath);
-    if (handle == INVALID_HANDLE_VALUE)
-        return std::nullopt;
-    const std::unique_ptr<void, decltype(&CloseHandle)> handleCloser(handle, &CloseHandle);
-
-    std::vector<FileUtil::DirectoryEntry> entries;
-    std::vector<std::byte> buffer(static_cast<std::size_t>(64) * 1024);
-    bool isFirst = true;
-    while (true) {
-        if (!GetFileInformationByHandleEx(handle,
-                                          isFirst ? FileIdBothDirectoryRestartInfo : FileIdBothDirectoryInfo,
-                                          buffer.data(),
-                                          static_cast<DWORD>(buffer.size()))) {
-            if (GetLastError() == ERROR_NO_MORE_FILES)
-                break;
-            return std::nullopt;
-        }
-        isFirst = false;
-
-        std::size_t offset = 0;
-        while (true) {
-            const auto* info = static_cast<const FILE_ID_BOTH_DIR_INFO*>(
-                static_cast<const void*>(std::next(buffer.data(), static_cast<std::ptrdiff_t>(offset))));
-            const std::wstring_view name(std::data(info->FileName), info->FileNameLength / sizeof(wchar_t));
-            if (name != L"." && name != L"..") {
-                FileUtil::DirectoryEntry entry;
-                entry.name = name;
-                entry.isHidden = (info->FileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0U;
-
-                if (info->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-                    // The same as FileUtil::listDirectory(): the entry is the link, type, size and write time are
-                    // its target's, and only symbolic links and junctions count as links.
-                    const auto tag = static_cast<DWORD>(info->EaSize);
-                    entry.isLink = tag == IO_REPARSE_TAG_SYMLINK || tag == IO_REPARSE_TAG_MOUNT_POINT;
-
-                    const std::filesystem::path linkPath = path / entry.name;
-                    std::error_code ec;
-                    const auto status = std::filesystem::status(linkPath, ec);
-                    entry.isDirectory = std::filesystem::is_directory(status);
-                    entry.isRegularFile = std::filesystem::is_regular_file(status);
-
-                    ec.clear();
-                    entry.mtime = std::filesystem::last_write_time(linkPath, ec).time_since_epoch().count();
-
-                    ec.clear();
-                    const auto size = entry.isDirectory ? 0 : std::filesystem::file_size(linkPath, ec);
-                    entry.size = ec ? 0 : size;
-                } else {
-                    entry.isDirectory = (info->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U;
-                    entry.isRegularFile = !entry.isDirectory;
-                    entry.mtime = info->LastWriteTime.QuadPart;
-                    if (!entry.isDirectory)
-                        entry.size = static_cast<uint64_t>(info->EndOfFile.QuadPart);
-                }
-
-                entries.push_back(std::move(entry));
-            }
-
-            if (!info->NextEntryOffset)
-                break;
-            offset += info->NextEntryOffset;
-        }
-    }
-
-    return entries;
-}
-
-/// @brief A lister of the folder on disk, or nothing when the folder cannot be reached through its volume GUID path.
-std::optional<std::function<std::optional<std::vector<FileUtil::DirectoryEntry>>(const std::filesystem::path&)>>
-onDiskLister(const std::filesystem::path& folder)
-{
-    const auto volumePath = volumeGUIDPath(folder);
-    if (volumePath.empty())
-        return std::nullopt;
-
-    // The volume path has to open the folder itself (the game folder may be reached through a junction or a short
-    // name), which the identities of the two directories tell.
-    if (!isSameDirectory(volumePath, folder))
-        return std::nullopt;
-
-    return [volumePath, folder](const std::filesystem::path& relDir) {
-        return listDirectoryOnDisk(relDir.empty() ? volumePath : volumePath / relDir,
-                                   relDir.empty() ? folder : folder / relDir);
-    };
-}
 
 /// @brief A lister through the ordinary directory listing, what the process sees.
 std::function<std::optional<std::vector<FileUtil::DirectoryEntry>>(const std::filesystem::path&)>
@@ -256,7 +88,7 @@ MO2DataFolder MO2DataFolder::read(const std::filesystem::path& instanceDir,
     DirectoryLister dataFolderLister;
     if (options.shouldListDataFolder) {
         view.m_sources.push_back({ .kind = SourceKind::DataFolder, .name = { }, .folder = dataFolder, .order = 0 });
-        auto onDisk = onDiskLister(dataFolder);
+        auto onDisk = Platform::onDiskLister(dataFolder);
         view.m_isDataFolderListedOnDisk = onDisk.has_value();
         if (onDisk) {
             dataFolderLister = std::move(*onDisk);
@@ -392,23 +224,18 @@ std::vector<MO2DataFolder::File> MO2DataFolder::walkFolder(const std::filesystem
         if (!entry.isDirectory)
             addFile(entry.name, entry, false);
 
-    for (const auto& mappedFolder : options.foldersToMap) {
-        std::error_code ec;
-        if (!std::filesystem::is_directory(folder / mappedFolder, ec))
+    for (const auto& folderEntry : *topLevel) {
+        if (!folderEntry.isDirectory || !options.foldersToMap.contains(StringUtil::toLowerASCIIFast(folderEntry.name)))
             continue;
-
-        FileUtil::DirectoryEntry folderEntry;
-        folderEntry.name = mappedFolder.wstring();
-        folderEntry.isDirectory = true;
         if (isSkippedFolder(folderEntry))
             continue;
 
         // The walk of FileUtil::walkDirectory(): links are visited, never followed. A hidden folder is walked, as the
         // game reads it, and what is below it is flagged.
-        const std::wstring prefix = (mappedFolder / L"").wstring();
+        const std::wstring prefix = folderEntry.name + L'\\';
         std::vector<std::wstring> hiddenPrefixes;
         std::vector<std::pair<std::filesystem::path, std::wstring>> pendingFolders;
-        pendingFolders.emplace_back(mappedFolder, std::wstring());
+        pendingFolders.emplace_back(folderEntry.name, std::wstring());
         while (!pendingFolders.empty()) {
             const auto [relDir, relPrefix] = std::move(pendingFolders.back());
             pendingFolders.pop_back();
@@ -425,10 +252,9 @@ std::vector<MO2DataFolder::File> MO2DataFolder::walkFolder(const std::filesystem
                     if (isSkippedFolder(entry))
                         continue;
                     if (!isInHiddenFolder && BethesdaDirectory::isHidden(entry))
-                        hiddenPrefixes.push_back(relPath + std::filesystem::path::preferred_separator);
+                        hiddenPrefixes.push_back(relPath + L'\\');
                     if (!entry.isLink)
-                        pendingFolders.emplace_back(relDir / entry.name,
-                                                    relPath + std::filesystem::path::preferred_separator);
+                        pendingFolders.emplace_back(relDir / entry.name, relPath + L'\\');
                     continue;
                 }
 

@@ -27,7 +27,8 @@ private:
 
     static std::atomic<bool> s_exceptionThrown;
     static std::mutex s_exceptionMutex;
-    static std::exception s_exception;
+    static std::string s_exceptionType;
+    static std::string s_exceptionMessage;
     static std::string s_exceptionStackTrace;
     static std::atomic<TaskGuard> s_taskGuard;
 

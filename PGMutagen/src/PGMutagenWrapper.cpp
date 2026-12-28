@@ -20,9 +20,13 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <windows.h>
 
 namespace {
+// Strings cross the bridge as UTF-16 on every platform, the encoding .NET marshals them in
+std::u16string toBridge(const std::wstring& str) { return std::filesystem::path(str).u16string(); }
+
+std::wstring fromBridge(const char16_t* str) { return std::filesystem::path(std::u16string(str)).wstring(); }
+
 constexpr auto dotnetRuntimePreloadErrorMessage = "DotNet Wrapper: .NET runtime failed to preload (error: 0x{:08X}).";
 
 void dnneFailure(enum failure_type type,
@@ -58,33 +62,33 @@ void PGMutagenWrapper::libLogMessageIfExists()
     static constexpr unsigned criticalLog = 5;
 
     int level = 0;
-    wchar_t* message = nullptr;
+    char16_t* message = nullptr;
     GetLogMessage(&message, &level);
 
     while (message) {
-        const std::wstring messageOut(message);
-        LocalFree(static_cast<HGLOBAL>(message)); // Only free if memory was allocated.
+        const std::string messageOut = utf16toUTF8(fromBridge(message));
+        FreeBuffer(message);
         message = nullptr;
 
         // Log the message.
         switch (level) {
         case traceLog:
-            spdlog::trace(L"{}", messageOut);
+            spdlog::trace("{}", messageOut);
             break;
         case debugLog:
-            spdlog::debug(L"{}", messageOut);
+            spdlog::debug("{}", messageOut);
             break;
         case infoLog:
-            spdlog::info(L"{}", messageOut);
+            spdlog::info("{}", messageOut);
             break;
         case warnLog:
-            spdlog::warn(L"{}", messageOut);
+            spdlog::warn("{}", messageOut);
             break;
         case errorLog:
-            spdlog::error(L"{}", messageOut);
+            spdlog::error("{}", messageOut);
             break;
         case criticalLog:
-            spdlog::critical(L"{}", messageOut);
+            spdlog::critical("{}", messageOut);
             break;
         }
 
@@ -95,14 +99,14 @@ void PGMutagenWrapper::libLogMessageIfExists()
 
 void PGMutagenWrapper::libThrowExceptionIfExists()
 {
-    wchar_t* message = nullptr;
+    char16_t* message = nullptr;
     GetLastException(&message);
 
     if (!message)
         return;
 
-    const std::wstring messageOut(message);
-    LocalFree(static_cast<HGLOBAL>(message)); // Only free if memory was allocated.
+    const std::wstring messageOut = fromBridge(message);
+    FreeBuffer(message);
 
     throw std::runtime_error("PGMutagenWrapper: " + utf16toUTF8(messageOut));
 }
@@ -125,13 +129,16 @@ void PGMutagenWrapper::libInitialize(const int& gameType,
 
     set_failure_callback(dnneFailure);
 
-    // Use vector to manage the memory for LoadOrderArr.
-    std::vector<const wchar_t*> loadOrderArr;
-    if (!loadOrder.empty()) {
-        loadOrderArr.reserve(loadOrder.size()); // Pre-allocate the vector size
-        for (const auto& mod : loadOrder)
-            loadOrderArr.push_back(mod.c_str()); // Populate the vector with the c_str pointers
-    }
+    // Use vectors to manage the memory for LoadOrderArr.
+    std::vector<std::u16string> loadOrderStrings;
+    loadOrderStrings.reserve(loadOrder.size());
+    for (const auto& mod : loadOrder)
+        loadOrderStrings.push_back(toBridge(mod));
+
+    std::vector<const char16_t*> loadOrderArr;
+    loadOrderArr.reserve(loadOrderStrings.size() + 1);
+    for (const auto& mod : loadOrderStrings)
+        loadOrderArr.push_back(mod.c_str());
 
     // Add the null terminator to the end.
     loadOrderArr.push_back(nullptr);
@@ -139,7 +146,7 @@ void PGMutagenWrapper::libInitialize(const int& gameType,
     {
         const std::scoped_lock lock(s_libMutex);
 
-        Initialize(gameType, exePath.c_str(), dataPath.c_str(), loadOrderArr.data(), lang);
+        Initialize(gameType, toBridge(exePath).c_str(), toBridge(dataPath).c_str(), loadOrderArr.data(), lang);
         libLogMessageIfExists();
         libThrowExceptionIfExists();
     }
@@ -149,7 +156,7 @@ void PGMutagenWrapper::libPopulateObjs(const std::filesystem::path& existingModP
 {
     const std::scoped_lock lock(s_libMutex);
 
-    PopulateObjs(existingModPath.wstring().c_str());
+    PopulateObjs(existingModPath.u16string().c_str());
     libLogMessageIfExists();
     libThrowExceptionIfExists();
 }
@@ -168,7 +175,7 @@ void PGMutagenWrapper::libFinalize(const std::filesystem::path& outputPath,
 {
     const std::scoped_lock lock(s_libMutex);
 
-    Finalize(outputPath.c_str(), esmMode);
+    Finalize(outputPath.u16string().c_str(), esmMode);
     libLogMessageIfExists();
     libThrowExceptionIfExists();
 }
@@ -177,7 +184,7 @@ void PGMutagenWrapper::libSaveStockRecords(const std::filesystem::path& filePath
 {
     const std::scoped_lock lock(s_libMutex);
 
-    SaveStockRecords(filePath.c_str());
+    SaveStockRecords(filePath.u16string().c_str());
     libLogMessageIfExists();
     libThrowExceptionIfExists();
 }
@@ -189,7 +196,7 @@ auto PGMutagenWrapper::libGetModelUses(const std::wstring& modelPath) -> std::ve
 
     {
         const std::scoped_lock lock(s_libMutex);
-        GetModelUses(modelPath.c_str(), &length, &buffer);
+        GetModelUses(toBridge(modelPath).c_str(), &length, &buffer);
         libLogMessageIfExists();
         libThrowExceptionIfExists();
     }
@@ -197,9 +204,8 @@ auto PGMutagenWrapper::libGetModelUses(const std::wstring& modelPath) -> std::ve
     if ((!buffer) || !length)
         return { };
 
-    // The C# side allocates the buffer with Marshal.AllocHGlobal, which is LocalAlloc on Windows, so it is released
-    // with LocalFree however this function returns.
-    const std::unique_ptr<uint8_t, decltype(&LocalFree)> bufferGuard(buffer, &LocalFree);
+    // Allocated by the C# side, which frees it however this function returns
+    const std::unique_ptr<uint8_t, decltype(&FreeBuffer)> bufferGuard(buffer, &FreeBuffer);
 
     flatbuffers::Verifier verifier(buffer, length);
     if (!PGMutagenBuffers::VerifyModelUsesBuffer(verifier))
@@ -365,12 +371,7 @@ std::wstring PGMutagenWrapper::utf8toUTF16(const std::string& str)
     if (str.empty())
         return { };
 
-    // Convert string > wstring.
-    const int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), static_cast<int>(str.length()), nullptr, 0);
-    std::wstring wStr(sizeNeeded, 0);
-    MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.length()), wStr.data(), sizeNeeded);
-
-    return wStr;
+    return std::filesystem::path(std::u8string(str.begin(), str.end())).wstring();
 }
 
 std::string PGMutagenWrapper::utf16toUTF8(const std::wstring& wStr)
@@ -379,12 +380,6 @@ std::string PGMutagenWrapper::utf16toUTF8(const std::wstring& wStr)
     if (wStr.empty())
         return { };
 
-    // Convert wstring > string.
-    const int sizeNeeded
-        = WideCharToMultiByte(CP_UTF8, 0, wStr.data(), static_cast<int>(wStr.size()), nullptr, 0, nullptr, nullptr);
-    std::string str(sizeNeeded, 0);
-    WideCharToMultiByte(
-        CP_UTF8, 0, wStr.data(), static_cast<int>(wStr.size()), str.data(), sizeNeeded, nullptr, nullptr);
-
-    return str;
+    const std::u8string str = std::filesystem::path(wStr).u8string();
+    return { str.begin(), str.end() };
 }

@@ -19,20 +19,36 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 #
 # MSVC / Windows SDK
 #
-add_compile_options("/Zc:__cplusplus")
+if(MSVC)
+  add_compile_options("/Zc:__cplusplus")
+endif()
 if (POLICY CMP0141)
   cmake_policy(SET CMP0141 NEW)
   set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
 endif()
 cmake_policy(SET CMP0167 NEW)
 
-# Disables conflicting min/max macros in Windows.h
-add_compile_definitions(NOMINMAX)
-add_compile_definitions(WIN32_LEAN_AND_MEAN)
-add_compile_definitions(NOSOCKETTYPE)
-add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
-add_compile_definitions(_WIN32_WINNT=0x0A00)
+if(WIN32)
+  # Disables conflicting min/max macros in Windows.h
+  add_compile_definitions(NOMINMAX)
+  add_compile_definitions(WIN32_LEAN_AND_MEAN)
+  add_compile_definitions(NOSOCKETTYPE)
+  add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+  add_compile_definitions(_WIN32_WINNT=0x0A00)
+else()
+  # DirectXMath's sal.h otherwise defines __null away, which breaks GCC's NULL
+  add_compile_definitions(PAL_STDCPP_COMPAT)
+endif()
 add_compile_definitions(UNICODE _UNICODE)
+
+# Static libraries such as nifly are linked into the shared PGLib
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# Libraries are found beside the executables, and PGMutagen's .NET side in dotnetlib
+if(NOT WIN32)
+  set(CMAKE_BUILD_RPATH "$ORIGIN;$ORIGIN/dotnetlib")
+  set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/dotnetlib")
+endif()
 
 # Version
 
@@ -102,6 +118,10 @@ add_compile_definitions(PG_FULL_VERSION="${PG_FULL_VERSION}")
 add_compile_definitions(PG_PRERELEASE=${PG_PRERELEASE})
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# The wxWidgets application is only built for Windows
+option(PG_BUILD_GUI "Build the PGPatcher application" ${WIN32})
 
 #
 # Externals
@@ -112,7 +132,9 @@ add_subdirectory(external/nifly)
 # Submodules
 #
 add_subdirectory(PGMutagen)
-add_subdirectory(PGPatcher)
+if(PG_BUILD_GUI)
+  add_subdirectory(PGPatcher)
+endif()
 add_subdirectory(PGLib)
 add_subdirectory(PGTools)
 
