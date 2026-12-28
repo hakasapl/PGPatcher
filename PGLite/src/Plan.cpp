@@ -204,7 +204,7 @@ std::shared_ptr<const std::vector<std::byte>> Family::serve(std::size_t member,
     if (m_state == State::Unpatched) {
         // An input could not be read moments ago: until the retry interval passed, every open of the family serves
         // the original without patching again, so the opens of one burst stay consistent with each other and the
-        // next attempt is a new read (PGD3D remembers a failed header read for the same time).
+        // next attempt is a new read (PGTextures remembers a failed header read for the same time).
         if (m_readFailures && std::chrono::steady_clock::now() - m_readFailureTime < readFailureRetryInterval)
             throw RememberedReadFailure("an input could not be read moments ago");
 

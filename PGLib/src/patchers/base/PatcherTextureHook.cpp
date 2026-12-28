@@ -24,11 +24,9 @@ PatcherTextureHook::PatcherTextureHook(std::filesystem::path texPath,
 {
 }
 
-std::uint32_t PatcherTextureHook::signatureOf(std::span<const unsigned char> bytecode,
-                                              std::span<const std::uint32_t> values)
+std::uint32_t PatcherTextureHook::signatureOf(std::span<const std::uint32_t> values)
 {
     boost::crc_32_type crc;
-    crc.process_bytes(bytecode.data(), bytecode.size_bytes());
     crc.process_bytes(values.data(), values.size_bytes());
     return crc.checksum();
 }

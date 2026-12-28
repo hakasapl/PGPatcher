@@ -303,7 +303,7 @@ bool TextureGenerator::generate(HookKind kind,
         return false;
     }
 
-    // The hook's generation is the offline one: the compute shader, then the block compression of the output file.
+    // The hook's generation is the offline one: the kernel, then the block compression of the output file.
     DirectX::ScratchImage compressed;
     const bool isGenerated = kind == HookKind::ConvertToCM
         ? PatcherTextureHookConvertToCM(texPath, &image).generate(compressed)

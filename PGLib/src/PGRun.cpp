@@ -1,7 +1,6 @@
 #include "PGRun.hpp"
 
 #include "PGConfig.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
@@ -21,8 +20,6 @@
 #include "patchers/PatcherMeshShaderTransformParallaxToCM.hpp"
 #include "patchers/PatcherMeshShaderTruePBR.hpp"
 #include "patchers/PatcherMeshShaderVanillaParallax.hpp"
-#include "patchers/PatcherTextureHookConvertToCM.hpp"
-#include "patchers/PatcherTextureHookFixSSS.hpp"
 #include "patchers/base/PatcherUtil.hpp"
 #include "util/ExceptionHandler.hpp"
 #include "util/FileUtil.hpp"
@@ -154,7 +151,7 @@ void deployDynamicCubemapFile(const std::filesystem::path& outputDir,
     PGGlobals::pgd()->addGeneratedFile(PatcherMeshShaderComplexMaterial::s_dynCubemapPath);
 }
 
-constexpr auto numPreparingSteps = 10;
+constexpr auto numPreparingSteps = 9;
 constexpr auto numFinalizingSteps = 5;
 constexpr auto numTotalSteps = 6;
 
@@ -276,7 +273,6 @@ bool PGRun::prepare(const Options& options,
 
     auto* bg = PGGlobals::bg();
     auto* pgd = PGGlobals::pgd();
-    auto* pgd3d = PGGlobals::pgD3D();
     auto* pgmm = PGGlobals::pgmm();
 
     // A configured instance whose profile is not the game's (PGPatcher runs under another instance or profile) would
@@ -288,41 +284,6 @@ bool PGRun::prepare(const Options& options,
                      L"another instance or profile; set the instance it runs under in the launcher",
                      params.modManager.mo2InstanceDir.wstring());
     }
-
-    //
-    // GPU INITIALIZATION.
-    //
-    progress.setStepLabel("progress.steps.initGpu");
-
-    // Nothing uses the GPU before the file map is populated, so it is initialized in the background until then.
-    // The task sets isGPUReady, which is read once the queue has been shut down. It is declared before the queue so
-    // that it outlives the worker thread on every way out of this function.
-    bool isGPUReady = false;
-    TaskQueue gpuInit;
-    const auto initGPUTask = [pgd3d, &isGPUReady] {
-        // Check if GPU needs to be initialized.
-        Logger::info("Initializing GPU");
-        if (!pgd3d->initGPU()) {
-            Logger::critical("Failed to initialize GPU. Exiting.");
-            return;
-        }
-
-        if (!pgd3d->initShaders()) {
-            Logger::critical("Failed to initialize internal shaders. Exiting.");
-            return;
-        }
-
-        isGPUReady = true;
-    };
-    if (params.processing.multithread)
-        gpuInit.queueTask(initGPUTask);
-    else
-        initGPUTask();
-
-    progress.setStepProgress(1, numPreparingSteps, false);
-    //
-    // END GPU INITIALIZATION.
-    //
 
     //
     // OUTPUT DIRECTORY INITIALIZATION.
@@ -371,7 +332,7 @@ bool PGRun::prepare(const Options& options,
     else
         initCacheTask();
 
-    progress.setStepProgress(2, numPreparingSteps, false);
+    progress.setStepProgress(1, numPreparingSteps, false);
     //
     // END OUTPUT DIRECTORY INITIALIZATION.
     //
@@ -398,7 +359,7 @@ bool PGRun::prepare(const Options& options,
     // fingerprint once it has been loaded.
     const auto pluginFingerprint = computePluginFingerprint(*bg, activePlugins);
 
-    progress.setStepProgress(3, numPreparingSteps, false);
+    progress.setStepProgress(2, numPreparingSteps, false);
     //
     // END PLUGIN VALIDATION.
     //
@@ -422,7 +383,7 @@ bool PGRun::prepare(const Options& options,
         PGPlugin::populateObjs(params.output.dir / "PGPatcher.esp");
     }
 
-    progress.setStepProgress(4, numPreparingSteps, false);
+    progress.setStepProgress(3, numPreparingSteps, false);
     //
     // END PLUGIN INITIALIZATION.
     //
@@ -491,7 +452,7 @@ bool PGRun::prepare(const Options& options,
             pgmm->populateModFileMapVortex(bg->gameDataPath());
     }
 
-    progress.setStepProgress(5, numPreparingSteps, false);
+    progress.setStepProgress(4, numPreparingSteps, false);
     //
     // END MOD MANAGER INITIALIZATION.
     //
@@ -529,19 +490,12 @@ bool PGRun::prepare(const Options& options,
     pgd->populateFileMap(true, params.processing.multithread);
     pgd->setLooseFileSource(nullptr);
 
-    // The GPU and the update cache are needed from here on.
-    gpuInit.waitForCompletion();
-    gpuInit.shutdown();
+    // The update cache is needed from here on.
     cacheInit.waitForCompletion();
     cacheInit.shutdown();
     if (ExceptionHandler::hasException()) {
         // A worker thread's exception is latched instead of thrown here. The preparation stops before the patch phase
         // deletes the previous output; the main thread reports the exception once the dialog closes.
-        return false;
-    }
-    if (!isGPUReady) {
-        // GPU initialization failed, which the task has reported, or it never ran. Either way the preparation ends
-        // here, like it did when the GPU was initialized on this thread.
         return false;
     }
 
@@ -550,7 +504,7 @@ bool PGRun::prepare(const Options& options,
     // Update cache: texture metadata of unchanged textures does not need to be read again.
     PGRunCache::seedTextureMetadata();
 
-    progress.setStepProgress(6, numPreparingSteps, false);
+    progress.setStepProgress(5, numPreparingSteps, false);
     //
     // END POPULATING FILE MAP.
     //
@@ -575,7 +529,7 @@ bool PGRun::prepare(const Options& options,
         return false;
     }
 
-    progress.setStepProgress(7, numPreparingSteps, false);
+    progress.setStepProgress(6, numPreparingSteps, false);
     //
     // END VALIDATING DATA FILES.
     //
@@ -625,12 +579,6 @@ bool PGRun::prepare(const Options& options,
         meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
             = { PatcherMeshShaderTransformParallaxToCM::toShader(), PatcherMeshShaderTransformParallaxToCM::factory() };
         PatcherMeshShaderTransformParallaxToCM::loadOptions(!options.forceAlwaysCM);
-
-        // Initialize patcher hooks.
-        if (!PatcherTextureHookConvertToCM::initShader()) {
-            Logger::critical("Failed to initialize ConvertToCM shader");
-            return false;
-        }
     }
     if (params.postPatcher.disablePrePatchedMaterials) {
         Logger::debug("Adding Disable Pre-Patched Materials post-patcher");
@@ -639,11 +587,6 @@ bool PGRun::prepare(const Options& options,
     if (params.postPatcher.isFixSSSEnabled) {
         Logger::debug("Adding SSS fix post-patcher");
         meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-
-        if (!PatcherTextureHookFixSSS::initShader()) {
-            Logger::critical("Failed to initialize FixSSS shader");
-            return false;
-        }
     }
     if (params.postPatcher.isHairFlowMapEnabled) {
         Logger::debug("Adding Hair Flow Map post-patcher");
@@ -653,7 +596,7 @@ bool PGRun::prepare(const Options& options,
     const PatcherUtil::PatcherTextureSet texPatchers;
     PGPatcher::loadPatchers(meshPatchers, texPatchers);
 
-    progress.setStepProgress(8, numPreparingSteps, false);
+    progress.setStepProgress(7, numPreparingSteps, false);
     //
     // END PATCHER INITIALIZATION.
     //
@@ -666,7 +609,7 @@ bool PGRun::prepare(const Options& options,
     if (ExceptionHandler::hasException())
         return false;
 
-    progress.setStepProgress(9, numPreparingSteps, false);
+    progress.setStepProgress(8, numPreparingSteps, false);
 
     //
     // END OUTPUT DIRECTORY CLEANUP.
@@ -680,7 +623,7 @@ bool PGRun::prepare(const Options& options,
     if (ExceptionHandler::hasException())
         return false;
 
-    progress.setStepProgress(10, numPreparingSteps, false);
+    progress.setStepProgress(9, numPreparingSteps, false);
 
     // Initialize "Loading meshes" Step.
     progress.setMainLabel("progress.steps.loadingMeshes");

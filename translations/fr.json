@@ -206,7 +206,6 @@
     "stopButton": "Arrêter la génération / Quitter",
     "steps": {
       "preparing": "Préparation",
-      "initGpu": "Initialisation du GPU",
       "outputDir": "Création et validation du dossier de sortie",
       "validatingPlugins": "Validation des plugins",
       "initPluginPatching": "Initialisation du patch de plugins",

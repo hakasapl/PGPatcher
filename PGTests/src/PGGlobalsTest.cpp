@@ -1,9 +1,9 @@
 #include "PGGlobals.hpp"
 
 #include "FakeGame.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGModManager.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "common/BethesdaGame.hpp"
 
@@ -24,7 +24,7 @@ protected:
     {
         PGGlobals::setBG(nullptr);
         PGGlobals::setPGD(nullptr);
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGMM(nullptr);
     }
 };
@@ -34,11 +34,11 @@ TEST_F(PGGlobalsTest,
 {
     EXPECT_FALSE(PGGlobals::isBGSet());
     EXPECT_FALSE(PGGlobals::isPGDSet());
-    EXPECT_FALSE(PGGlobals::isPGD3DSet());
+    EXPECT_FALSE(PGGlobals::isPGTexturesSet());
     EXPECT_FALSE(PGGlobals::isPGMMSet());
     EXPECT_THROW(PGGlobals::bg(), std::runtime_error);
     EXPECT_THROW(PGGlobals::pgd(), std::runtime_error);
-    EXPECT_THROW(PGGlobals::pgD3D(), std::runtime_error);
+    EXPECT_THROW(PGGlobals::pgTextures(), std::runtime_error);
     EXPECT_THROW(PGGlobals::pgmm(), std::runtime_error);
 }
 
@@ -48,21 +48,21 @@ TEST_F(PGGlobalsTest,
     const TestUtil::FakeGame fake;
     BethesdaGame game = fake.game();
     PGDirectory pgd(fake.dataDir(), fake.gameDir() / L"out");
-    PGD3D pgd3d;
+    PGTextures pgTextures;
     PGModManager pgmm(PGModManager::ModManagerType::None);
 
     PGGlobals::setBG(&game);
     PGGlobals::setPGD(&pgd);
-    PGGlobals::setPGD3D(&pgd3d);
+    PGGlobals::setPGTextures(&pgTextures);
     PGGlobals::setPGMM(&pgmm);
 
     EXPECT_TRUE(PGGlobals::isBGSet());
     EXPECT_TRUE(PGGlobals::isPGDSet());
-    EXPECT_TRUE(PGGlobals::isPGD3DSet());
+    EXPECT_TRUE(PGGlobals::isPGTexturesSet());
     EXPECT_TRUE(PGGlobals::isPGMMSet());
     EXPECT_EQ(PGGlobals::bg(), &game);
     EXPECT_EQ(PGGlobals::pgd(), &pgd);
-    EXPECT_EQ(PGGlobals::pgD3D(), &pgd3d);
+    EXPECT_EQ(PGGlobals::pgTextures(), &pgTextures);
     EXPECT_EQ(PGGlobals::pgmm(), &pgmm);
 
     // Clearing one pointer leaves the others alone.
@@ -70,7 +70,7 @@ TEST_F(PGGlobalsTest,
     EXPECT_FALSE(PGGlobals::isPGDSet());
     EXPECT_THROW(PGGlobals::pgd(), std::runtime_error);
     EXPECT_TRUE(PGGlobals::isBGSet());
-    EXPECT_TRUE(PGGlobals::isPGD3DSet());
+    EXPECT_TRUE(PGGlobals::isPGTexturesSet());
     EXPECT_TRUE(PGGlobals::isPGMMSet());
 }
 

@@ -4,10 +4,10 @@
 #include "patchers/base/PatcherTextureHook.hpp"
 
 #include "DDSBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGRunObserver.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "pgutil/PGEnums.hpp"
 #include "pgutil/PGTypes.hpp"
@@ -15,7 +15,6 @@
 #include <gtest/gtest.h>
 
 #include <DirectXTex.h>
-#include <dxgiformat.h>
 
 #include <array>
 #include <cstddef>
@@ -60,8 +59,8 @@ private:
 };
 
 /**
- * @brief A data folder with a height map and a skin diffuse, mapped by the global PGDirectory, with a global PGD3D that
- * has a GPU when the machine has one.
+ * @brief A data folder with a height map and a skin diffuse, mapped by the global PGDirectory, with a global
+ * PGTextures.
  */
 class PatcherTextureTest : public ::testing::Test {
 protected:
@@ -69,8 +68,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
-    bool m_hasGPU = false;
+    PGTextures m_textures;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
     [[nodiscard]] std::filesystem::path dataDir() const { return m_dir / L"Data"; }
@@ -91,8 +89,7 @@ protected:
         m_pgd = std::make_unique<PGDirectory>(dataDir(), outDir());
         m_pgd->populateFileMap(false, false);
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
-        m_hasGPU = m_d3d.initGPU() && m_d3d.initShaders();
+        PGGlobals::setPGTextures(&m_textures);
     }
 
     void TearDown() override
@@ -100,14 +97,8 @@ protected:
         PGRunObserver::install(nullptr);
         PatcherTextureHookConvertToCM::reset();
         PatcherTextureHookFixSSS::reset();
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
-    }
-
-    void requireGPU() const
-    {
-        if (!m_hasGPU)
-            GTEST_SKIP() << "no Direct3D 11 hardware device";
     }
 
     [[nodiscard]] static DirectX::TexMetadata metadataOf(const std::filesystem::path& file)
@@ -188,14 +179,11 @@ TEST_F(PatcherTextureTest,
 }
 
 TEST_F(PatcherTextureTest,
-       ConvertToCMWritesAComplexMaterialMapOnTheGPU)
+       ConvertToCMWritesAComplexMaterialMap)
 {
-    requireGPU();
-    ASSERT_TRUE(PatcherTextureHookConvertToCM::initShader());
-    EXPECT_TRUE(PatcherTextureHookConvertToCM::initShader()); // compiled once
 
     DirectX::ScratchImage height;
-    ASSERT_TRUE(m_d3d.getDDS(L"textures\\a\\stone_p.dds", height));
+    ASSERT_TRUE(m_textures.getDDS(L"textures\\a\\stone_p.dds", height));
     PatcherTextureHookConvertToCM patcher(L"textures\\a\\stone_p.dds", &height);
 
     // The in-memory generation is what the output file receives; it writes and records nothing itself.
@@ -239,13 +227,11 @@ TEST_F(PatcherTextureTest,
 }
 
 TEST_F(PatcherTextureTest,
-       FixSSSWritesAHalfSizeSubsurfaceMapOnTheGPU)
+       FixSSSWritesAHalfSizeSubsurfaceMap)
 {
-    requireGPU();
-    ASSERT_TRUE(PatcherTextureHookFixSSS::initShader());
 
     DirectX::ScratchImage skin;
-    ASSERT_TRUE(m_d3d.getDDS(L"textures\\actors\\skin.dds", skin));
+    ASSERT_TRUE(m_textures.getDDS(L"textures\\actors\\skin.dds", skin));
     PatcherTextureHookFixSSS patcher(L"textures\\actors\\skin.dds", &skin);
 
     // The in-memory generation is the half size map the output file receives.
@@ -283,21 +269,11 @@ TEST_F(PatcherTextureTest,
     PatcherTextureGlobalConvertToHDR::loadOptions(options);
 
     DirectX::ScratchImage plain;
-    ASSERT_TRUE(m_d3d.getDDS(L"textures\\a\\plain.dds", plain));
+    ASSERT_TRUE(m_textures.getDDS(L"textures\\a\\plain.dds", plain));
     const auto fromFactory = PatcherTextureGlobalConvertToHDR::factory()(L"textures\\a\\plain.dds", &plain);
     ASSERT_TRUE(fromFactory);
     EXPECT_EQ(fromFactory->patcherName(), "ConvertToHDR");
 
-    if (!m_hasGPU) {
-        // Without a GPU the texture is left as it is.
-        bool isModified = false;
-        fromFactory->applyPatch(isModified);
-        EXPECT_FALSE(isModified);
-        EXPECT_EQ(plain.GetMetadata().format, DXGI_FORMAT_R8G8B8A8_UNORM);
-        GTEST_SKIP() << "no Direct3D 11 hardware device";
-    }
-
-    ASSERT_TRUE(PatcherTextureGlobalConvertToHDR::initShader());
     bool isModified = false;
     fromFactory->applyPatch(isModified);
     EXPECT_TRUE(isModified);
@@ -346,18 +322,15 @@ struct SignatureProbe : PatcherTextureHook {
 };
 
 TEST_F(PatcherTextureTest,
-       TheSignatureChangesWithTheBytecodeAndWithEveryValue)
+       TheSignatureChangesWithEveryValue)
 {
-    const std::array<unsigned char, 4> bytecode { 1, 2, 3, 4 };
-    const std::array<unsigned char, 4> otherBytecode { 1, 2, 3, 5 };
     const std::array<std::uint32_t, 2> values { 10, 20 };
     const std::array<std::uint32_t, 2> otherValues { 10, 21 };
     const std::array<std::uint32_t, 3> moreValues { 10, 20, 0 };
-    const auto signature = SignatureProbe::signatureOf(bytecode, values);
-    EXPECT_EQ(signature, SignatureProbe::signatureOf(bytecode, values));
-    EXPECT_NE(signature, SignatureProbe::signatureOf(otherBytecode, values));
-    EXPECT_NE(signature, SignatureProbe::signatureOf(bytecode, otherValues));
-    EXPECT_NE(signature, SignatureProbe::signatureOf(bytecode, moreValues));
+    const auto signature = SignatureProbe::signatureOf(values);
+    EXPECT_EQ(signature, SignatureProbe::signatureOf(values));
+    EXPECT_NE(signature, SignatureProbe::signatureOf(otherValues));
+    EXPECT_NE(signature, SignatureProbe::signatureOf(moreValues));
 }
 
 }

@@ -7,9 +7,9 @@ SKSE runtime patcher: a standalone static configure on CommonLibSSE-NG that comp
 `PGLib` sources a second time, see `PGLite/DESIGN.md` and `PGLite/README.md`; it has no unit tests
 of its own). `external/` holds submodules and is never edited or linted.
 
-The unit tests build with everything else into `bin/pgtests.exe`, which has to run from that `bin`
-folder (it delay loads the .NET host from `bin/dotnetlib`). Tests that need a GPU or the vanilla
-Skyrim installation skip when those are not available. Changes to `PGLib` or `PGMutagen` come with
+The unit tests build with everything else into `bin/pgtests.exe`, which has to run
+from that `bin` folder (it delay loads the .NET host from `bin/dotnetlib`). Tests that need the vanilla Skyrim
+installation skip when it is not available. Changes to `PGLib` or `PGMutagen` come with
 tests; the helpers in `PGTests/include` generate NIFs, DDS textures, BSAs, plugins and a fake game
 folder, so no game assets are checked in — see `CONTRIBUTING.md`. Note that tests express an
 intended behavior, therefore do not modify/remove them without checking that this behavior should
@@ -41,7 +41,7 @@ python scripts/run_clang_tidy.py          # needs a configured *and built* tree;
 ```
 
 `PGLite` alone configures with `cmake -S PGLite -B buildRelease/PGLite -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
--DCMAKE_TOOLCHAIN_FILE=...` from a VS dev shell (fxc compiles the shaders) and builds `bin/PGLite.dll`; every PGLib
+-DCMAKE_TOOLCHAIN_FILE=...` from a VS dev shell and builds `bin/PGLite.dll`; every PGLib
 change has to build there as well, since the runtime compiles PGLib as a static library with a static CRT (C++20 like
 the root tree, while the plugin's own units use C++23).
 

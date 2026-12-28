@@ -7,6 +7,7 @@
 - [Common] Add Hair Flow Map now reads a hair sidecar next to the normal map (`<normal>.json`, see `schema/hair.schema.json`): `normal_flow` adds the Community Shaders `CSHairNormalFlow` marker for normal maps that hold the flow map, and `flow_map` names the flow map in place of the `_flow` match
 - [Common] A mesh file that declares more data than it holds is now rejected as corrupt when it is read
 - [PGPatcher] Added `pgtools run`, which runs PGPatcher over the load order with its saved settings and without its user interface
+- [Common] Environment masks are now classified and textures generated on the CPU, so PGPatcher and `pgtools` no longer need a GPU
 
 ## [2.6.0] - 2026-12-10
 

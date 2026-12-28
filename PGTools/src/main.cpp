@@ -1,10 +1,10 @@
 #include "PGConfig.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPatcher.hpp"
 #include "PGRun.hpp"
+#include "PGTextures.hpp"
 #include "PGTranslation.hpp"
 #include "common/BethesdaGame.hpp"
 #include "patchers/PatcherMeshGlobalParticleLightsToLP.hpp"
@@ -382,8 +382,8 @@ int runPatcher(const PGToolsCLIArgs& args,
     PGGlobals::setPGMM(&pgmm);
     auto pgd = PGDirectory(&bg, params.output.dir);
     PGGlobals::setPGD(&pgd);
-    auto pgd3d = PGD3D();
-    PGGlobals::setPGD3D(&pgd3d);
+    auto pgTextures = PGTextures();
+    PGGlobals::setPGTextures(&pgTextures);
 
     const auto startTime = std::chrono::high_resolution_clock::now();
     LogRunProgress progress;
@@ -434,15 +434,8 @@ int mainRunner(PGToolsCLIArgs& args)
 
         auto pgd = PGDirectory(args.patch.source, args.patch.output);
         PGGlobals::setPGD(&pgd);
-        auto pgd3D = PGD3D();
-        PGGlobals::setPGD3D(&pgd3D);
-
-        // Check if GPU needs to be initialized.
-        if (!pgd3D.initGPU())
-            spdlog::critical("Failed to initialize GPU. Exiting.");
-
-        if (!pgd3D.initShaders())
-            spdlog::critical("Failed to initialize internal shaders. Exiting.");
+        auto pgTextures = PGTextures();
+        PGGlobals::setPGTextures(&pgTextures);
 
         // Create output directory.
         try {
@@ -525,26 +518,19 @@ int mainRunner(PGToolsCLIArgs& args)
             meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
                 = { PatcherMeshShaderTransformParallaxToCM::toShader(),
                     PatcherMeshShaderTransformParallaxToCM::factory() };
-
-            PatcherTextureHookConvertToCM::initShader();
         }
         if (patcherDefs.contains("particlelightstolp"))
             meshPatchers.globalPatchers.emplace_back(PatcherMeshGlobalParticleLightsToLP::factory());
 
         if (patcherDefs.contains("restoredefaultshaders"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostRestoreDefaultShaders::factory());
-        if (patcherDefs.contains("fixsss")) {
+        if (patcherDefs.contains("fixsss"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-
-            PatcherTextureHookFixSSS::initShader();
-        }
         if (patcherDefs.contains("hairflowmap"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostHairFlowMap::factory());
 
         PatcherUtil::PatcherTextureSet texPatchers;
         if (patcherDefs.contains("converttohdr")) {
-            PatcherTextureGlobalConvertToHDR::initShader();
-
             texPatchers.globalPatchers.emplace_back(PatcherTextureGlobalConvertToHDR::factory());
             PatcherTextureGlobalConvertToHDR::loadOptions(patcherDefs["converttohdr"]);
         }

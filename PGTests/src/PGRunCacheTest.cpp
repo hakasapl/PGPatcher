@@ -3,11 +3,11 @@
 
 #include "DDSBuilder.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPatcher.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
@@ -53,7 +53,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
     static constexpr const wchar_t* meshPath = L"meshes\\a\\stone.nif";
@@ -87,7 +87,7 @@ protected:
         m_pgd->addTextureAttribute(L"textures\\a\\stone_m.dds", TextureAttribute::CMMetalness);
         m_pgd->addTextureAttribute(L"textures\\a\\stone_m.dds", TextureAttribute::CMGlossiness);
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
     }
 
     void TearDown() override
@@ -95,7 +95,7 @@ protected:
         PGRunCache::discard();
         PGRunCache::initialize(cacheFile(), false);
         PatcherTextureHookConvertToCM::reset();
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 

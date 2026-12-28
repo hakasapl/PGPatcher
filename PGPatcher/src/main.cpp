@@ -2,7 +2,6 @@
 #include "GUI/ProgressWindow.hpp"
 #include "GUI/WXLoggerSink.hpp"
 #include "PGConfig.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGHandlers.hpp"
@@ -10,6 +9,7 @@
 #include "PGModManager.hpp"
 #include "PGPatcherGlobals.hpp"
 #include "PGRun.hpp"
+#include "PGTextures.hpp"
 #include "PGUI.hpp"
 #include "common/BethesdaGame.hpp"
 #include "util/ExceptionHandler.hpp"
@@ -182,8 +182,8 @@ void mainRunner(ParallaxGenCLIArgs& args,
     PGGlobals::setPGMM(&pgmm);
     auto pgd = PGDirectory(&bg, params.output.dir);
     PGGlobals::setPGD(&pgd);
-    auto pgd3d = PGD3D();
-    PGGlobals::setPGD3D(&pgd3d);
+    auto pgTextures = PGTextures();
+    PGGlobals::setPGTextures(&pgTextures);
 
     // Create progress dialog object.
     auto* progressWindow = new ProgressWindow(); // NOLINT(cppcoreguidelines-owning-memory)
