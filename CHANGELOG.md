@@ -5,6 +5,7 @@
 - [Common] The "smooth_angle" PBR json field no longer opens seams between two shapes it applies to that shade as one surface in the original mesh, seen as hard edges in snow and lighting on thatched roofs
 - [Common] Fixed Add Hair Flow Map not setting the flow map on meshes with fewer than 8 texture slots when no shader patcher is enabled
 - [Common] Add Hair Flow Map now reads a hair sidecar next to the normal map (`<normal>.json`, see `schema/hair.schema.json`): `normal_flow` adds the Community Shaders `CSHairNormalFlow` marker for normal maps that hold the flow map, and `flow_map` names the flow map in place of the `_flow` match
+- [PGPatcher] Added `pgtools run`, which runs PGPatcher over the load order with its saved settings and without its user interface
 
 ## [2.6.0] - 2026-12-10
 

@@ -7,6 +7,7 @@
 #include "PGModManager.hpp"
 #include "PGPatcherGlobals.hpp"
 #include "PGUI.hpp"
+#include "util/FileUtil.hpp"
 
 #include <wx/artprov.h>
 #include <wx/collpane.h>
@@ -18,16 +19,65 @@
 #include <wx/toplevel.h>
 #include <wx/wx.h>
 
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <cstddef>
+#include <exception>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 // Disable owning memory checks because wxWidgets will take care of deleting the objects.
 // Disable convert member functions to static because these functions need to be non-static for wxWidgets.
 // NOLINTBEGIN(cppcoreguidelines-owning-memory,readability-convert-member-functions-to-static)
 
 namespace {
+
+std::unordered_map<wxString,
+                   bool>
+ignoredMessagesConfig()
+{
+    std::unordered_map<wxString, bool> ignoredItems;
+
+    if (!std::filesystem::exists(PGConfig::ignoredMessagesConfigFile()))
+        return ignoredItems;
+
+    nlohmann::json j;
+    if (!FileUtil::getJSON(PGConfig::ignoredMessagesConfigFile(), j))
+        throw std::runtime_error("Failed to parse ignored messages config JSON");
+
+    if (!j.contains("ignored_messages") || !j["ignored_messages"].is_object())
+        throw std::runtime_error("Invalid ignored messages config JSON format");
+
+    for (const auto& item : j["ignored_messages"].items())
+        ignoredItems[wxString::FromUTF8(item.key().c_str())] = item.value().get<bool>();
+
+    return ignoredItems;
+}
+
+bool saveIgnoredMessagesConfig(const std::unordered_map<wxString,
+                                                        bool>& ignoredItems)
+{
+    nlohmann::json j;
+    j["ignored_messages"] = nlohmann::json::object();
+
+    for (const auto& [key, value] : ignoredItems)
+        j["ignored_messages"][std::string(key.ToUTF8().data())] = value;
+
+    // Write to file.
+    try {
+        std::filesystem::create_directories(PGConfig::ignoredMessagesConfigFile().parent_path());
+        FileUtil::saveJSON(PGConfig::ignoredMessagesConfigFile(), j, true);
+    } catch (const std::exception& e) {
+        spdlog::critical("Failed to save ignored messages config: {}", e.what());
+        return false;
+    }
+
+    return true;
+}
 
 wxString buildCompletionMessage(const long long& timeTaken)
 {
@@ -134,7 +184,7 @@ CompletionDialog::CompletionDialog(const long long& timeTaken)
     });
 
     // Get existing ignore messages.
-    const auto ignoreMap = PGConfig::ignoredMessagesConfig();
+    const auto ignoreMap = ignoredMessagesConfig();
     m_warnListCtrl->setIgnoreMap(ignoreMap);
     m_warnListCtrl->setLogMessages(PGPatcherGlobals::wxLoggerSink()->warningMessages());
     setupLogMessagePane(warningsCtrl, m_warnListCtrl);
@@ -395,7 +445,7 @@ void CompletionDialog::saveIgnoredMessagesToConfig()
     // Combine ignore maps from both lists.
     const auto ignoreMap = m_warnListCtrl->ignoreMap();
     // Save to config.
-    PGConfig::saveIgnoredMessagesConfig(ignoreMap);
+    saveIgnoredMessagesConfig(ignoreMap);
 }
 
 // NOLINTEND(cppcoreguidelines-owning-memory,readability-convert-member-functions-to-static)
