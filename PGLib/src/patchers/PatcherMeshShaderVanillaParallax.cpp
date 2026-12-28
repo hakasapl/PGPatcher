@@ -114,7 +114,7 @@ bool PatcherMeshShaderVanillaParallax::shouldApply(const PGTypes::TextureSet& ol
                                                    std::vector<PatcherMatch>& matches)
 {
     auto* pgd = PGGlobals::pgd();
-    auto* pgd3d = PGGlobals::pgD3D();
+    auto* pgTextures = PGGlobals::pgTextures();
 
     // A reference, not a static copy: the map belongs to the current directory and changes between runs.
     const auto& heightBaseMap = pgd->textureMapConst(PGEnums::TextureSlots::Parallax);
@@ -145,7 +145,7 @@ bool PatcherMeshShaderVanillaParallax::shouldApply(const PGTypes::TextureSet& ol
     // Check aspect ratio matches.
     PatcherMatch lastMatch; // Variable to store the match that equals OldSlots[Slot], if found
     for (const auto& match : foundMatches) {
-        if (pgd3d->checkIfAspectRatioMatches(baseMap, match.path)) {
+        if (pgTextures->checkIfAspectRatioMatches(baseMap, match.path)) {
             PatcherMatch curMatch;
             curMatch.matchedPath = match.path;
             if (match.path == oldSlots[static_cast<size_t>(PGEnums::TextureSlots::Parallax)])

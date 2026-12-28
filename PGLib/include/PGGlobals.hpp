@@ -1,8 +1,8 @@
 #pragma once
 
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGModManager.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaGame.hpp"
 
 #include <filesystem>
@@ -13,7 +13,7 @@ class TaskQueue;
 /**
  * @brief Provides global singleton accessors for the core PGPatcher subsystem objects.
  *
- * Each subsystem (BethesdaGame, PGDirectory, PGD3D, PGModManager) is stored as a static
+ * Each subsystem (BethesdaGame, PGDirectory, PGTextures, PGModManager) is stored as a static
  * pointer and accessed via typed get/set/isSet methods. Throws std::runtime_error if a
  * getter is called before the corresponding pointer has been set.
  */
@@ -21,7 +21,7 @@ class PGGlobals {
 private:
     static BethesdaGame* s_bg;
     static PGDirectory* s_pgd;
-    static PGD3D* s_pgD3D;
+    static PGTextures* s_pgTextures;
     static PGModManager* s_pgmm;
 
 public:
@@ -74,26 +74,26 @@ public:
     static void setPGD(PGDirectory* pgd);
 
     /**
-     * @brief Returns the global PGD3D instance.
+     * @brief Returns the global PGTextures instance.
      *
-     * @return Pointer to the PGD3D object.
-     * @throws std::runtime_error if PGD3D has not been set.
+     * @return Pointer to the PGTextures object.
+     * @throws std::runtime_error if PGTextures has not been set.
      */
-    static PGD3D* pgD3D();
+    static PGTextures* pgTextures();
 
     /**
-     * @brief Returns whether the global PGD3D pointer has been set.
+     * @brief Returns whether the global PGTextures pointer has been set.
      *
      * @return true if set, false otherwise.
      */
-    static bool isPGD3DSet();
+    static bool isPGTexturesSet();
 
     /**
-     * @brief Sets the global PGD3D pointer.
+     * @brief Sets the global PGTextures pointer.
      *
-     * @param pgd3d Pointer to the PGD3D instance to store.
+     * @param pgTextures Pointer to the PGTextures instance to store.
      */
-    static void setPGD3D(PGD3D* pgd3d);
+    static void setPGTextures(PGTextures* pgTextures);
 
     /**
      * @brief Returns the global PGModManager instance.

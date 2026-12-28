@@ -441,8 +441,8 @@ public:
     static void setPluginFingerprint(uint64_t fingerprint);
 
     /**
-     * @brief Pre-seeds the PGD3D DDS metadata cache with cached metadata of textures whose identity did not change.
-     * Requires the file map to be populated.
+     * @brief Pre-seeds the PGTextures DDS metadata cache with cached metadata of textures whose identity did not
+     * change. Requires the file map to be populated.
      */
     static void seedTextureMetadata();
 

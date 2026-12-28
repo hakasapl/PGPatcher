@@ -4,10 +4,10 @@
 
 #include "DDSBuilder.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "TestUtil.hpp"
 #include "patchers/base/PatcherMeshShader.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -47,8 +47,9 @@ PGTypes::TextureSet slots(const std::wstring& diffuse,
 }
 
 /**
- * @brief A data folder with complex material textures (mapped manually, since their classification needs the GPU),
- * one of them with a material JSON, mapped by the global PGDirectory with a global PGD3D for the aspect ratio checks.
+ * @brief A data folder with complex material textures (mapped manually, independent of their classification),
+ * one of them with a material JSON, mapped by the global PGDirectory with a global PGTextures for the aspect ratio
+ * checks.
  */
 class PatcherMeshShaderComplexMaterialTest : public ::testing::Test {
 protected:
@@ -56,7 +57,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     NIFBuilder m_builder;
     nifly::BSTriShape* m_shape = nullptr;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
@@ -105,13 +106,13 @@ protected:
         m_pgd->addTextureAttribute(L"textures\\a\\metal_m.dds", TextureAttribute::CMMetalness);
         m_pgd->addTextureAttribute(L"textures\\a\\metal_m.dds", TextureAttribute::CMGlossiness);
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
     }
 
     void TearDown() override
     {
         PatcherMeshShaderComplexMaterial::loadOptions(false);
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 

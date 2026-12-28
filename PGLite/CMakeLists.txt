@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.21)
 # vcpkg triplet, static CRT, C++23 for CommonLibSSE-NG), while the root configure builds the offline programs with a
 # dynamic CRT, and a configure has one triplet. The shared PGLib sources are compiled a second time here into a static
 # library without the units only the offline programs use (the runners, the Mutagen plugin implementation, the update
-# cache). Configure it from a Visual Studio developer shell (fxc comes from the SDK):
+# cache). Configure it from a Visual Studio developer shell:
 #
 #   cmake -S PGLite -B buildRelease/PGLite -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 #         -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake
@@ -131,17 +131,8 @@ target_link_libraries(PGLibRuntime PUBLIC
   nifly
   Microsoft::DirectXTex
   nlohmann_json::nlohmann_json
-  d3d11.lib
-  dxgi.lib
-  dxguid.lib
   Shlwapi.lib
 )
-
-# The compute shaders, compiled at build time and embedded (see PGLib/cmake/PGShaders.cmake)
-include("${PG_LIB_DIR}/cmake/PGShaders.cmake")
-pg_add_compiled_shaders(PGLiteShaders "${PG_LIB_DIR}/cshaders" "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-add_dependencies(PGLibRuntime PGLiteShaders)
-target_include_directories(PGLibRuntime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 
 #
 # The plugin

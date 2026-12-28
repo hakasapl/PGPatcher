@@ -214,7 +214,6 @@
     "stopButton": "停止生成 / 退出",
     "steps": {
       "preparing": "准备中",
-      "initGpu": "初始化 GPU",
       "outputDir": "创建并验证输出目录",
       "validatingPlugins": "验证插件",
       "initPluginPatching": "初始化插件补丁",

@@ -1,11 +1,11 @@
 #include "PGRunCache.hpp"
 
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPatcher.hpp"
 #include "PGPlugin.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
 #include "patchers/PatcherTextureHookFixSSS.hpp"
@@ -1194,7 +1194,7 @@ void PGRunCache::seedTextureMetadata()
         return;
 
     auto* const pgd = PGGlobals::pgd();
-    auto* const pgd3d = PGGlobals::pgD3D();
+    auto* const pgTextures = PGGlobals::pgTextures();
 
     size_t seeded = 0;
     for (const auto& [texture, info] : s_previous->textures) {
@@ -1205,7 +1205,7 @@ void PGRunCache::seedTextureMetadata()
         if (identity.kind == BethesdaDirectory::FileIdentity::Kind::None || identity != info.identity)
             continue;
 
-        pgd3d->seedDDSMetadata(texture, info.meta);
+        pgTextures->seedDDSMetadata(texture, info.meta);
         seeded++;
     }
 
@@ -1369,7 +1369,7 @@ bool PGRunCache::finishRun(bool save)
         return true;
 
     auto* const pgd = PGGlobals::pgd();
-    auto* const pgd3d = PGGlobals::pgD3D();
+    auto* const pgTextures = PGGlobals::pgTextures();
 
     auto data = std::make_unique<CacheData>();
     data->pgVersion = PG_FULL_VERSION;
@@ -1377,7 +1377,7 @@ bool PGRunCache::finishRun(bool save)
     data->pluginFingerprint = s_pluginFingerprint;
 
     // Textures: identity + classification + metadata.
-    const auto metadataCache = pgd3d->ddsMetadataCacheSnapshot();
+    const auto metadataCache = pgTextures->ddsMetadataCacheSnapshot();
     {
         const std::shared_lock sessionLock(s_sessionMutex);
         for (const auto& texture : pgd->textures()) {

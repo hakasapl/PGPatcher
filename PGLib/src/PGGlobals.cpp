@@ -1,7 +1,7 @@
 #include "PGGlobals.hpp"
 
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaGame.hpp"
 #include "util/TaskQueue.hpp"
 #include <stdexcept>
@@ -26,15 +26,15 @@ PGDirectory* PGGlobals::pgd()
 bool PGGlobals::isPGDSet() { return s_pgd != nullptr; }
 void PGGlobals::setPGD(PGDirectory* pgd) { s_pgd = pgd; }
 
-PGD3D* PGGlobals::s_pgD3D = nullptr;
-PGD3D* PGGlobals::pgD3D()
+PGTextures* PGGlobals::s_pgTextures = nullptr;
+PGTextures* PGGlobals::pgTextures()
 {
-    if (!isPGD3DSet())
-        throw std::runtime_error("PGD3D is not set");
-    return s_pgD3D;
+    if (!isPGTexturesSet())
+        throw std::runtime_error("PGTextures is not set");
+    return s_pgTextures;
 }
-bool PGGlobals::isPGD3DSet() { return s_pgD3D != nullptr; }
-void PGGlobals::setPGD3D(PGD3D* pgd3d) { s_pgD3D = pgd3d; }
+bool PGGlobals::isPGTexturesSet() { return s_pgTextures != nullptr; }
+void PGGlobals::setPGTextures(PGTextures* pgTextures) { s_pgTextures = pgTextures; }
 
 PGModManager* PGGlobals::s_pgmm = nullptr;
 PGModManager* PGGlobals::pgmm()

@@ -30,9 +30,6 @@
     },
     {
       "name": "directxtex",
-      "features": [
-        "dx11"
-      ],
       "version>=": "2024-06-04"
     },
     {

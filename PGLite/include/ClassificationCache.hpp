@@ -18,7 +18,7 @@ namespace PGLite {
  * classification found in a previous session, so a texture or a mesh that did not change is not read again.
  *
  * The mesh reading pass reads every mesh of the load order for the texture votes of its shapes, and the complex
- * material classification decodes every environment mask on the GPU; a load order has tens of thousands of both. Each
+ * material classification decodes every environment mask; a load order has tens of thousands of both. Each
  * result is kept by file identity (the same identity the offline update cache uses: the modification time and size of
  * a loose file, the name, modification time and size of the archive of an archived file), so a session reads only new
  * or changed files. The file is written for the PGLite version that made it: another version starts empty, since the
