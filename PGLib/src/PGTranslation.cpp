@@ -19,6 +19,7 @@ struct TranslationState {
     std::filesystem::path translationsDir;
     std::string currentLanguage = PGTranslation::fallbackLanguage;
     std::unordered_map<std::string, std::string> strings;
+    std::unordered_map<std::string, std::string> fallbackStrings;
 };
 
 /** Held in a function-local static rather than in globals so construction order is well defined. */
@@ -103,6 +104,7 @@ void PGTranslation::init(const std::filesystem::path& translationsDir,
 
     // English is always the base layer so that keys missing from the active translation still resolve.
     loadLanguage(fallbackLanguage);
+    state.fallbackStrings = state.strings;
     if (state.currentLanguage != fallbackLanguage)
         loadLanguage(state.currentLanguage);
 }
@@ -117,6 +119,13 @@ std::string PGTranslation::tr(const std::string& key)
     // Neither the active language nor en.json provides this key: the translations folder is missing or broken. Show
     // the key itself so the problem is visible rather than masked by a hardcoded string.
     return key;
+}
+
+std::string PGTranslation::trFallback(const std::string& key)
+{
+    const auto& strings = translationState().fallbackStrings;
+    const auto it = strings.find(key);
+    return it != strings.end() ? it->second : key;
 }
 
 std::string PGTranslation::trFormat(const std::string& key,

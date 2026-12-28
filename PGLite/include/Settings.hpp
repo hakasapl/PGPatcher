@@ -23,10 +23,6 @@ class Settings {
 public:
     /// @brief The values of PGLite.ini.
     struct Ini {
-        /// @brief DirectInput scan code of the key that opens the menu.
-        unsigned menuKey = defaultMenuKey;
-        /// @brief DirectInput scan code of the key that shows and hides the editor, 0 for none.
-        unsigned editorKey = defaultEditorKey;
         /// @brief Lowest log level written to PGLite.log.
         spdlog::level::level_enum logLevel = spdlog::level::info;
         /// @brief Whether facegen heads are left unpatched (--exclude-facegens offline).
@@ -38,14 +34,7 @@ public:
         bool shouldForceAlwaysCM = false;
         /// @brief Whether "Loading PGLite" and the step show in the top right corner while PGLite initializes.
         bool shouldShowLoadingMessage = true;
-        /// @brief Whether the welcome message shows in the top right corner until the menu was opened once.
-        bool shouldShowWelcomeMessage = true;
     };
-
-    /// @brief F8.
-    static constexpr unsigned defaultMenuKey = 0x42;
-    /// @brief F7.
-    static constexpr unsigned defaultEditorKey = 0x41;
 
     /// @brief The folder of the game executable.
     [[nodiscard]] static std::filesystem::path gameFolder();
@@ -99,7 +88,7 @@ public:
      * @brief Writes the mesh block list into the "params" object of settings.json, keeping everything else in the file:
      * the other parameters stay as the file has them, which is not always how the session runs them (the patchers the
      * loaded shader framework cannot render are off for the session only). A file without parameters yet gets the
-     * session's, as writeDidOpenMenu() writes them.
+     * session's parameters.
      *
      * @param blockList The rules, spelled as a read of the file spells them.
      * @param params The session's parameters, written when the file has none.
@@ -127,19 +116,6 @@ public:
      * @return false if the file could not be written (logged).
      */
     static bool writeLanguage(const std::string& language);
-
-    /// @brief Whether the menu was opened once, the "pglite" object of settings.json; the welcome message ends then.
-    [[nodiscard]] static bool readDidOpenMenu();
-
-    /**
-     * @brief Records in the "pglite" object of settings.json that the menu was opened, keeping everything else. A
-     * file without parameters yet (no Apply so far) gets the session's, so the defaults of a first start (the detected
-     * mod manager, the patchers of the loaded shader framework) outlive the first look at the menu.
-     *
-     * @param params The session's parameters, written when the file has none.
-     * @return false if the file could not be written (logged).
-     */
-    static bool writeDidOpenMenu(const PGParams& params);
 
     /**
      * @brief Reads modrules.json.

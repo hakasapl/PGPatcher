@@ -56,6 +56,15 @@ public:
     [[nodiscard]] static std::string tr(const std::string& key);
 
     /**
+     * @brief Looks up the string of the fallback language, whatever the active one is, for text drawn with a font
+     * that lacks the characters of the active language.
+     *
+     * @param key Dot-separated translation key
+     * @return The English string, or the key itself if en.json does not provide it
+     */
+    [[nodiscard]] static std::string trFallback(const std::string& key);
+
+    /**
      * @brief The string of a key with its first "%s" placeholder replaced, for the strings that carry one argument.
      *
      * @param key Dot-separated translation key

@@ -223,12 +223,12 @@ std::vector<AnimatedImage::MipLevel> AnimatedImage::mipChain(const unsigned char
     return levels;
 }
 
-ImTextureID AnimatedImage::frame(bool isAnimated) const
+ID3D11ShaderResourceView* AnimatedImage::frame(bool isAnimated) const
 {
     if (m_frames.empty())
-        return 0;
+        return nullptr;
     if (!isAnimated)
-        return reinterpret_cast<ImTextureID>(m_frames.front().view.Get());
+        return m_frames.front().view.Get();
 
     const auto elapsed
         = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_start).count();
@@ -241,7 +241,7 @@ ImTextureID AnimatedImage::frame(bool isAnimated) const
         }
     }
 
-    return reinterpret_cast<ImTextureID>(current->view.Get());
+    return current->view.Get();
 }
 
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays,cppcoreguidelines-pro-type-reinterpret-cast)

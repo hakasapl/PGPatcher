@@ -16,8 +16,6 @@
 #include "util/Logger.hpp"
 #include "util/StringUtil.hpp"
 
-#include <imgui.h>
-#include <imgui_stdlib.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -362,24 +360,24 @@ const std::vector<Editor::Section>& Editor::parallaxSections()
 
 void Editor::open(Target target)
 {
-    m_target = std::move(target);
-    auto loadPath = m_target.model ? Runtime::loadPath(*m_target.model) : std::string();
     // Another mesh: its shapes are read, and the one last selected on it is selected again (selectedShape()). The same
     // mesh keeps showing what was read until it is read again.
-    if (loadPath != m_loadPath || !m_analysis) {
+    if (target.loadPath != m_target.loadPath)
         m_analysis.reset();
-        m_loadPath = std::move(loadPath);
-    }
+    m_target = std::move(target);
     m_message.clear();
-    show();
+    forgetCounts();
     analyze();
 }
 
-void Editor::show()
+bool Editor::reopen()
 {
-    m_isShown = true;
+    if (m_target.loadPath.empty())
+        return false;
+
     // The game loaded and unloaded meshes while the editor was hidden.
     forgetCounts();
+    return true;
 }
 
 void Editor::analyze()
@@ -393,10 +391,10 @@ void Editor::analyze()
     if (m_analysisFuture.valid())
         m_staleAnalyses.push_back(std::move(m_analysisFuture));
     m_planGeneration = m_runtime->planGeneration();
-    m_analysisFuture
-        = std::async(std::launch::async, [runtime = m_runtime, path = m_loadPath, knownFiles = std::move(knownFiles)] {
-              return analysisOf(*runtime, path, knownFiles);
-          });
+    m_analysisFuture = std::async(std::launch::async,
+                                  [runtime = m_runtime, path = m_target.loadPath, knownFiles = std::move(knownFiles)] {
+                                      return analysisOf(*runtime, path, knownFiles);
+                                  });
 }
 
 Editor::Analysis Editor::analysisOf(Runtime& runtime,
@@ -728,11 +726,11 @@ bool Editor::isAffected(const Item& item,
     });
 }
 
-void Editor::draw()
+bool Editor::draw()
 {
     // An Apply of the menu read the JSON files and replaced the plan. The runtime applied what the editor applied again
     // after it, and the working copies with changes stay, applied or not; the others are read again.
-    if (m_target.model && m_runtime->planGeneration() != m_planGeneration && !m_analysisFuture.valid()) {
+    if (m_runtime->planGeneration() != m_planGeneration && !m_analysisFuture.valid()) {
         std::erase_if(m_files, [](const auto& entry) { return !entry.second.isUnsaved(); });
         forgetCounts();
         analyze();
@@ -779,32 +777,33 @@ void Editor::draw()
         analyze();
     }
 
-    const auto& io = ImGui::GetIO();
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.35F, io.DisplaySize.y * 0.7F), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.6F, io.DisplaySize.y * 0.15F), ImGuiCond_FirstUseEver);
+    const auto& io = *ImGui::GetIO();
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.35F, io.DisplaySize.y * 0.7F), ImGui::ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.6F, io.DisplaySize.y * 0.15F), ImGui::ImGuiCond_FirstUseEver);
     bool isOpen = true;
     const auto title = tr("pglite.editor.title") + "###PGLiteEditor";
-    if (ImGui::Begin(title.c_str(), &isOpen))
-        drawWindow();
+    if (ImGui::Begin(title.c_str(), &isOpen)) {
+        const auto* const window = ImGui::GetCurrentWindowRead();
+        try {
+            drawWindow();
+        } catch (const std::exception& e) {
+            ImGuiText::recoverWindow(window);
+            Logger::error("The editor failed to draw: {}", e.what());
+            isOpen = false;
+        }
+    }
     ImGui::End();
     advance();
 
-    if (!isOpen)
-        close();
+    return isOpen && !ImGui::IsKeyPressed(ImGui::ImGuiKey_Escape, false);
 }
 
 void Editor::drawWindow()
 {
-    // The editor's key shows the window before the first pgedit.
-    if (!m_target.model) {
-        textWrapped(tr("pglite.editor.noTarget"));
-        return;
-    }
-
     // The target, its mesh, the shader and files of the shape and the shape's list stay above the scrolling fields.
     textWrapped(trFormat("pglite.editor.target", m_target.label));
-    textDisabledWrapped(trFormat("pglite.editor.mesh", m_loadPath));
-    if (m_analysis && !m_analysis->mesh.basePath.empty() && !isSamePath(m_analysis->mesh.basePath, m_loadPath))
+    textDisabledWrapped(trFormat("pglite.editor.mesh", m_target.loadPath));
+    if (m_analysis && !m_analysis->mesh.basePath.empty() && !isSamePath(m_analysis->mesh.basePath, m_target.loadPath))
         textDisabledWrapped(trFormat("pglite.editor.original", m_analysis->mesh.basePath));
     const bool hasShapes = m_analysis && !m_analysis->shapes.empty();
     if (hasShapes) {
@@ -839,7 +838,7 @@ void Editor::drawWindow()
     const auto statusLine = status(state);
     const auto statusHeight
         = ImGui::CalcTextSize(statusLine.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
-    const auto applyRowHeight = (ImGui::GetFrameHeightWithSpacing() * 2) + ImGui::GetStyle().ItemSpacing.y
+    const auto applyRowHeight = (ImGui::GetFrameHeightWithSpacing() * 2) + ImGui::GetStyle()->ItemSpacing.y
         + std::max(0.0F, statusHeight - ImGui::GetTextLineHeight());
     if (ImGui::BeginChild("editor", ImVec2(0, -applyRowHeight))) {
         if (!m_analysis)
@@ -888,7 +887,7 @@ void Editor::drawItemInfo(const Item& item)
     if (file->isUnsaved()) {
         // After the file on its line when both fit, on a line of its own otherwise, wrapped in a narrow window.
         const auto note = tr("pglite.editor.unsaved");
-        const auto lineWidth = ImGui::CalcTextSize(fileLine.c_str()).x + ImGui::GetStyle().ItemSpacing.x
+        const auto lineWidth = ImGui::CalcTextSize(fileLine.c_str()).x + ImGui::GetStyle()->ItemSpacing.x
             + ImGui::CalcTextSize(note.c_str()).x;
         if (lineWidth <= ImGui::GetContentRegionAvail().x)
             ImGui::SameLine();
@@ -1018,8 +1017,8 @@ bool Editor::drawField(const Item& item,
             for (std::size_t i = 0; i < count; i++)
                 if (value->at(i).is_number())
                     color.at(i) = value->at(i).get<float>();
-        const bool isEdited = count == 3 ? ImGui::ColorEdit3("##value", color.data(), ImGuiColorEditFlags_Float)
-                                         : ImGui::ColorEdit4("##value", color.data(), ImGuiColorEditFlags_Float);
+        const bool isEdited = count == 3 ? ImGui::ColorEdit3("##value", color.data(), ImGui::ImGuiColorEditFlags_Float)
+                                         : ImGui::ColorEdit4("##value", color.data(), ImGui::ImGuiColorEditFlags_Float);
         if (isEdited) {
             auto array = nlohmann::ordered_json::array();
             for (std::size_t i = 0; i < count; i++)
@@ -1030,7 +1029,7 @@ bool Editor::drawField(const Item& item,
     }
     case FieldType::Text: {
         std::string text = value && value->is_string() ? value->get<std::string>() : std::string();
-        if (ImGui::InputText("##value", &text))
+        if (ImGuiText::inputText("##value", text))
             changed = text;
         break;
     }
@@ -1046,7 +1045,7 @@ bool Editor::drawField(const Item& item,
         break;
     }
     }
-    if (isExcluded && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+    if (isExcluded && ImGui::IsItemHovered(ImGui::ImGuiHoveredFlags_AllowWhenDisabled)) {
         const std::string shader(excludedBy);
         tooltip(formatText(tr("pglite.editor.excludedBy"), shader.c_str(), shader.c_str()));
     }
