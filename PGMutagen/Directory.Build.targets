@@ -1,0 +1,2 @@
+<!-- Keeps MSBuild from importing the Directory.Build.targets of a repository this one is checked out in -->
+<Project />
