@@ -110,6 +110,9 @@ set(PGLIB_OFFLINE_SOURCES
   "${PG_LIB_DIR}/src/PGPlugin.cpp"
   # The update cache (PGRunObserver's default implementation records nothing).
   "${PG_LIB_DIR}/src/PGRunCache.cpp"
+  # The patcher run and its config.
+  "${PG_LIB_DIR}/src/PGRun.cpp"
+  "${PG_LIB_DIR}/src/PGConfig.cpp"
   # The stack trace task guard (cpptrace).
   "${PG_LIB_DIR}/src/util/ExceptionHandlerCppTrace.cpp"
   # The pgtools-only patchers (DESIGN.md section 7): the particle lights patcher and the HDR texture conversion. The

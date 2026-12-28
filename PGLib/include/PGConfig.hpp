@@ -9,7 +9,6 @@
 #include <nlohmann/json-schema.hpp>
 #include <nlohmann/json.hpp>
 #include <nlohmann/json_fwd.hpp>
-#include <wx/string.h>
 
 #include <cstddef>
 #include <filesystem>
@@ -31,6 +30,7 @@ public:
 
 private:
     static std::filesystem::path s_exePath; /** Folder containing PGPatcher.exe */
+    static std::filesystem::path s_cfgDir; /** Folder of the config files */
 
     PGParams m_params; /** Stores the configured parameters */
 
@@ -44,9 +44,11 @@ public:
     /**
      * @brief Loads required statics for the class
      *
-     * @param exePath Folder containing PGPatcher.exe; the cfg folder is resolved against it
+     * @param exePath Folder containing PGPatcher.exe; relative paths in the config are resolved against it
+     * @param cfgDir Folder of the config files, the cfg folder beside PGPatcher.exe when empty
      */
-    static void loadStatics(const std::filesystem::path& exePath);
+    static void loadStatics(const std::filesystem::path& exePath,
+                            const std::filesystem::path& cfgDir = { });
 
     /**
      * @brief Get the User Config File object
@@ -143,11 +145,13 @@ public:
      *
      * @param rawParams Params to validate, as stored in the config
      * @param errors Error messages (UTF-8)
+     * @param appDataPath Folder of the game's plugins.txt, the system's when empty
      * @return true no validation errors
      * @return false validation errors
      */
     [[nodiscard]] static bool validateParams(const PGParams& rawParams,
-                                             std::vector<std::string>& errors);
+                                             std::vector<std::string>& errors,
+                                             const std::filesystem::path& appDataPath = { });
 
     /**
      * @brief Get the Default Params object
@@ -177,25 +181,6 @@ public:
      * @throws std::runtime_error if no mod manager is set
      */
     static bool saveModConfig();
-
-    /**
-     * @brief Reads the ignored warning messages from ignored_messages.json
-     *
-     * @return Message text to ignored flag; empty when the file does not exist
-     * @throws std::runtime_error if the file cannot be parsed or has the wrong format
-     */
-    static std::unordered_map<wxString,
-                              bool>
-    ignoredMessagesConfig();
-
-    /**
-     * @brief Writes the ignored warning messages to ignored_messages.json
-     *
-     * @param ignoredItems Message text to ignored flag
-     * @return true if save was successful (a failure is logged as critical)
-     */
-    static bool saveIgnoredMessagesConfig(const std::unordered_map<wxString,
-                                                                   bool>& ignoredItems);
 
 private:
     /**
