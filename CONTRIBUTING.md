@@ -49,7 +49,7 @@ The [Webkit](https://webkit.org/code-style-guidelines/) style is used for all C+
 
 ### Unit Tests
 
-The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests.exe` next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need a GPU or the vanilla Skyrim installation skip when those are not available; set `PG_TEST_SKYRIM_DIR` to point the vanilla tests at another installation.
+The `PGTests` module holds [googletest](https://github.com/google/googletest) unit tests for `PGLib` and `PGMutagen` (the GUI and the CLI are not unit tested). They build with the rest of the project (CMake's `BUILD_TESTING`, on by default) into `pgtests.exe` next to the application binaries, and run from that `bin` folder, either directly or through `ctest --test-dir buildRelease`. Tests that need the vanilla Skyrim installation skip when it is not available; set `PG_TEST_SKYRIM_DIR` to point them at another installation.
 
 New code in `PGLib` or `PGMutagen` should come with tests. The helpers in `PGTests/include` build NIFs, DDS textures, BSAs, plugins and a fake game folder on the fly, so tests need no checked in game assets.
 
@@ -101,9 +101,9 @@ Utility code that is exclusively for the PG ecosystem.
 
 Generic utility code that can be used anywhere. This code cannot contain any reference to `PG`.
 
-#### `PGD3D`
+#### `PGTextures`
 
-PGD3D is the class responsible for GPU hardware acceleration. It is initialized as an object from `PGPatcher` or `pgtools` and should be treated as a singleton. It makes use of the DirectX11 API and implements several helpers to assist in running compute shaders on the GPU. This is what allows PGPatcher to be very fast at texture processing and reading.
+PGTextures reads DDS textures of the load order, caches their headers, classifies environment masks and transforms textures. It is initialized as an object from `PGPatcher` or `pgtools` and should be treated as a singleton. A transform runs a CPU kernel (`PGTextures::TextureKernel`) over the top mip of a texture, read as linear RGBA the way Direct3D's `Texture2D::Load` reads it, one strip of rows at a time, and builds the output's mip chain with a linear filter. Texture generation runs on the patcher's worker threads, one texture per thread.
 
 #### `PGDirectory`
 

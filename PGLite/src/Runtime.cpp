@@ -765,14 +765,8 @@ void Runtime::reportProgress(std::size_t done,
 
 void Runtime::prepareEnvironment()
 {
-    if (!PGGlobals::isPGD3DSet()) {
-        reportStage("progress.steps.initGpu");
-        Logger::info("Initializing the GPU");
-        if (!m_d3d.initGPU() || !m_d3d.initShaders())
-            throw std::runtime_error("the GPU could not be initialized");
-
-        PGGlobals::setPGD3D(&m_d3d);
-    }
+    if (!PGGlobals::isPGTexturesSet())
+        PGGlobals::setPGTextures(&m_textureReader);
 
     // The cache is the process's observer: the classifications of the mesh reading pass, the registrations the
     // texture hooks make, which reach the texture generator through it, and the texture files a patch could not read,
@@ -988,9 +982,9 @@ bool Runtime::apply(const PGParams& requestedParams,
             return true;
         }
 
-        // A session that started disabled has neither the GPU nor the observer: the Apply that enables it prepares them
-        // before its build, as the start does.
-        if (PGGlobals::isPGD3DSet())
+        // A session that started disabled has neither the texture reader nor the observer: the Apply that enables it
+        // prepares them before its build, as the start does.
+        if (PGGlobals::isPGTexturesSet())
             buildEnvironment([this](const char* stage) { m_stage = stage; }, { });
         else
             prepareEnvironment();

@@ -4,12 +4,12 @@
 #include "DDSBuilder.hpp"
 #include "FakeGame.hpp"
 #include "NIFBuilder.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPlugin.hpp"
 #include "PGRunCache.hpp"
+#include "PGTextures.hpp"
 #include "PluginBuilder.hpp"
 #include "PluginReader.hpp"
 #include "TestUtil.hpp"
@@ -117,7 +117,8 @@ nlohmann::json shapeState(nifly::NifFile& nif,
 
 /**
  * @brief A data folder with meshes for every outcome of a patch run (complex material, parallax, nothing to do, a
- * facegen mesh) and their textures, mapped by the global PGDirectory, with a global PGD3D for the aspect ratio checks.
+ * facegen mesh) and their textures, mapped by the global PGDirectory, with a global PGTextures for the aspect ratio
+ * checks.
  */
 class PGPatcherTest : public ::testing::Test {
 protected:
@@ -125,7 +126,7 @@ protected:
     // NOLINTBEGIN(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
     TestUtil::TempDir m_dir;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     uint32_t m_behindBlockID = 0; /** Block ID of the second shape of the marker mesh as it was built */
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
@@ -195,7 +196,7 @@ protected:
         m_pgd->mapFiles({ }, { }, { { L"textures\\pgtest\\stone_m.dds", TextureType::ComplexMaterial } }, { }, false);
         m_pgd->waitForMeshMapping();
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
         PGRunCache::initialize(outDir() / PGRunCache::s_cacheFilename, false);
         PGPatcher::resetRunState();
 
@@ -222,7 +223,7 @@ protected:
         PGPatcher::resetRunState();
         PGPatcher::loadPatchers(PatcherUtil::PatcherMeshSet(), PatcherUtil::PatcherTextureSet());
         PGGlobals::setPGMM(nullptr);
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 
@@ -890,7 +891,7 @@ protected:
     TestUtil::FakeGame m_fake;
     std::optional<BethesdaGame> m_game;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
     static constexpr uint32_t stoneStaticID = 0x000800;
@@ -974,7 +975,7 @@ protected:
         m_pgd->mapFiles({ }, { }, { { L"textures\\pgbounds\\stone_m.dds", TextureType::ComplexMaterial } }, { }, false);
         m_pgd->waitForMeshMapping();
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
         PGRunCache::initialize(cacheFile(), false);
         PGPatcher::resetRunState();
 
@@ -1002,7 +1003,7 @@ protected:
         PGPatcher::resetRunState();
         PGPatcher::loadPatchers(PatcherUtil::PatcherMeshSet(), PatcherUtil::PatcherTextureSet());
         PGPlugin::resetPatchingState();
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 
@@ -1198,7 +1199,7 @@ protected:
     TestUtil::FakeGame m_fake;
     std::optional<BethesdaGame> m_game;
     std::unique_ptr<PGDirectory> m_pgd;
-    PGD3D m_d3d;
+    PGTextures m_textures;
     // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
     static constexpr const wchar_t* staticPath = L"meshes\\pglitemode\\rock.nif";
@@ -1241,7 +1242,7 @@ protected:
         m_pgd->mapFiles({ }, { }, { }, { }, false);
         m_pgd->waitForMeshMapping();
         PGGlobals::setPGD(m_pgd.get());
-        PGGlobals::setPGD3D(&m_d3d);
+        PGGlobals::setPGTextures(&m_textures);
         PGRunCache::initialize(outDir() / PGRunCache::s_cacheFilename, false);
         PGPatcher::resetRunState();
 
@@ -1262,7 +1263,7 @@ protected:
         PGPatcher::loadPatchers(PatcherUtil::PatcherMeshSet(), PatcherUtil::PatcherTextureSet());
         PatcherMeshPreStockMarker::loadOptions(false);
         PGPlugin::resetPatchingState();
-        PGGlobals::setPGD3D(nullptr);
+        PGGlobals::setPGTextures(nullptr);
         PGGlobals::setPGD(nullptr);
     }
 

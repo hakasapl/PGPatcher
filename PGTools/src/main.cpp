@@ -1,7 +1,7 @@
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPatcher.hpp"
+#include "PGTextures.hpp"
 #include "patchers/PatcherMeshGlobalParticleLightsToLP.hpp"
 #include "patchers/PatcherMeshPostFixSSS.hpp"
 #include "patchers/PatcherMeshPostHairFlowMap.hpp"
@@ -332,15 +332,8 @@ int mainRunner(PGToolsCLIArgs& args)
 
         auto pgd = PGDirectory(args.patch.source, args.patch.output);
         PGGlobals::setPGD(&pgd);
-        auto pgd3D = PGD3D();
-        PGGlobals::setPGD3D(&pgd3D);
-
-        // Check if GPU needs to be initialized.
-        if (!pgd3D.initGPU())
-            spdlog::critical("Failed to initialize GPU. Exiting.");
-
-        if (!pgd3D.initShaders())
-            spdlog::critical("Failed to initialize internal shaders. Exiting.");
+        auto pgTextures = PGTextures();
+        PGGlobals::setPGTextures(&pgTextures);
 
         // Create output directory.
         try {
@@ -423,26 +416,19 @@ int mainRunner(PGToolsCLIArgs& args)
             meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
                 = { PatcherMeshShaderTransformParallaxToCM::toShader(),
                     PatcherMeshShaderTransformParallaxToCM::factory() };
-
-            PatcherTextureHookConvertToCM::initShader();
         }
         if (patcherDefs.contains("particlelightstolp"))
             meshPatchers.globalPatchers.emplace_back(PatcherMeshGlobalParticleLightsToLP::factory());
 
         if (patcherDefs.contains("restoredefaultshaders"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostRestoreDefaultShaders::factory());
-        if (patcherDefs.contains("fixsss")) {
+        if (patcherDefs.contains("fixsss"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-
-            PatcherTextureHookFixSSS::initShader();
-        }
         if (patcherDefs.contains("hairflowmap"))
             meshPatchers.postPatchers.emplace_back(PatcherMeshPostHairFlowMap::factory());
 
         PatcherUtil::PatcherTextureSet texPatchers;
         if (patcherDefs.contains("converttohdr")) {
-            PatcherTextureGlobalConvertToHDR::initShader();
-
             texPatchers.globalPatchers.emplace_back(PatcherTextureGlobalConvertToHDR::factory());
             PatcherTextureGlobalConvertToHDR::loadOptions(patcherDefs["converttohdr"]);
         }

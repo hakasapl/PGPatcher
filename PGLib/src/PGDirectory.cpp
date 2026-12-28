@@ -1,10 +1,10 @@
 #include "PGDirectory.hpp"
 
-#include "PGD3D.hpp"
 #include "PGGlobals.hpp"
 #include "PGModManager.hpp"
 #include "PGPlugin.hpp"
 #include "PGRunObserver.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaDirectory.hpp"
 #include "common/BethesdaGame.hpp"
 #include "pgutil/PGEnums.hpp"
@@ -451,11 +451,11 @@ void PGDirectory::checkIfCMAddToMap(const std::filesystem::path& texture,
 
     bool success = false;
     try {
-        success = PGGlobals::pgD3D()->checkIfCM(texture,
-                                                classification.isCM,
-                                                classification.hasEnvMask,
-                                                classification.hasGlossiness,
-                                                classification.hasMetalness);
+        success = PGGlobals::pgTextures()->checkIfCM(texture,
+                                                     classification.isCM,
+                                                     classification.hasEnvMask,
+                                                     classification.hasGlossiness,
+                                                     classification.hasMetalness);
     } catch (...) {
         success = false;
     }

@@ -4,9 +4,9 @@
 #include "Environment.hpp"
 #include "MeshReloadFramework.h"
 #include "OfflineOutput.hpp"
-#include "PGD3D.hpp"
 #include "PGParams.hpp"
 #include "PGPatcher.hpp"
+#include "PGTextures.hpp"
 #include "PatchStream.hpp"
 #include "Plan.hpp"
 #include "RecordEdits.hpp"
@@ -431,7 +431,7 @@ private:
      */
     void initializeInBackground();
 
-    /// @brief The GPU, the observer and the environment (buildEnvironment), on whichever thread builds them.
+    /// @brief The texture reader, the observer and the environment (buildEnvironment), on whichever thread builds them.
     void prepareEnvironment();
     void reportStage(const char* stage);
     void reportProgress(std::size_t done,
@@ -505,7 +505,7 @@ private:
     TextureSetFactory m_textureSets;
     TextureGenerator m_textures;
 
-    PGD3D m_d3d;
+    PGTextures m_textureReader;
     ClassificationCache m_cache;
     std::unique_ptr<Environment> m_environment;
     std::unique_ptr<Menu> m_menu;

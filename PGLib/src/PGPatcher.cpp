@@ -1,10 +1,10 @@
 #include "PGPatcher.hpp"
 
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGPlugin.hpp"
 #include "PGRunCache.hpp"
+#include "PGTextures.hpp"
 #include "handlers/HandlerLightPlacerTracker.hpp"
 #include "patchers/PatcherMeshPreStockMarker.hpp"
 #include "patchers/PatcherTextureHookConvertToCM.hpp"
@@ -40,7 +40,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <d3d11.h>
 #include <exception>
 #include <filesystem>
 #include <fmt/xchar.h>
@@ -745,7 +744,7 @@ TaskTracker::Result PGPatcher::patchDDS(const std::filesystem::path& ddsPath)
         throw std::runtime_error("File is not a DDS file");
 
     DirectX::ScratchImage ddsImage;
-    if (!PGGlobals::pgD3D()->getDDS(ddsPath, ddsImage)) {
+    if (!PGGlobals::pgTextures()->getDDS(ddsPath, ddsImage)) {
         Logger::error(L"Unable to process texture: {}", ddsPath.wstring());
         return TaskTracker::Result::Failure;
     }
@@ -785,7 +784,7 @@ TaskTracker::Result PGPatcher::patchDDS(const std::filesystem::path& ddsPath)
                                                   DirectX::DDS_FLAGS_NONE,
                                                   outputFile.c_str());
         if (FAILED(hr)) {
-            Logger::error(L"Unable to save texture {}: {}", outputFile.wstring(), PGD3D::hresultErrorMessage(hr));
+            Logger::error(L"Unable to save texture {}: {}", outputFile.wstring(), PGTextures::hresultErrorMessage(hr));
             return TaskTracker::Result::Failure;
         }
 

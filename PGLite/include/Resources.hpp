@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PGD3D.hpp"
+#include "PGTextures.hpp"
 #include "common/BethesdaDirectory.hpp"
 
 #include <chrono>
@@ -36,11 +36,11 @@ public:
 
 /**
  * @brief How long after a read failure the runtime serves what it has without a new attempt: a family keeps serving
- * the original mesh (Family::bytes) and a failed generated texture is not made again (TextureGenerator). PGD3D
+ * the original mesh (Family::bytes) and a failed generated texture is not made again (TextureGenerator). PGTextures
  * remembers a failed header read for the same time, so the attempt after the interval is a new read, unless another
- * family's lookup of the same header failed meanwhile and armed PGD3D again.
+ * family's lookup of the same header failed meanwhile and armed PGTextures again.
  */
-constexpr std::chrono::seconds readFailureRetryInterval = PGD3D::defaultDDSMetadataRetryInterval;
+constexpr std::chrono::seconds readFailureRetryInterval = PGTextures::defaultDDSMetadataRetryInterval;
 
 /**
  * @brief The engine's resource layer (DESIGN.md section 3.1): the registry that maps a path to the stream the engine

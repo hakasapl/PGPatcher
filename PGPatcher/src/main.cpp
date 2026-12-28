@@ -2,7 +2,6 @@
 #include "GUI/ProgressWindow.hpp"
 #include "GUI/WXLoggerSink.hpp"
 #include "PGConfig.hpp"
-#include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
 #include "PGHandlers.hpp"
@@ -12,6 +11,7 @@
 #include "PGPatcherGlobals.hpp"
 #include "PGPlugin.hpp"
 #include "PGRunCache.hpp"
+#include "PGTextures.hpp"
 #include "PGUI.hpp"
 #include "common/BethesdaGame.hpp"
 #include "common/MO2DataFolder.hpp"
@@ -26,8 +26,6 @@
 #include "patchers/PatcherMeshShaderTransformParallaxToCM.hpp"
 #include "patchers/PatcherMeshShaderTruePBR.hpp"
 #include "patchers/PatcherMeshShaderVanillaParallax.hpp"
-#include "patchers/PatcherTextureHookConvertToCM.hpp"
-#include "patchers/PatcherTextureHookFixSSS.hpp"
 #include "patchers/base/PatcherUtil.hpp"
 #include "util/ExceptionHandler.hpp"
 #include "util/FileUtil.hpp"
@@ -250,7 +248,7 @@ void configureDotNetLibDirectory(const std::filesystem::path& exeDir)
     }
 }
 
-constexpr auto numPreparingSteps = 10;
+constexpr auto numPreparingSteps = 9;
 constexpr auto numFinalizingSteps = 5;
 constexpr auto numTotalSteps = 6;
 
@@ -374,43 +372,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
 
     auto* bg = PGGlobals::bg();
     auto* pgd = PGGlobals::pgd();
-    auto* pgd3d = PGGlobals::pgD3D();
     auto* pgmm = PGGlobals::pgmm();
-
-    //
-    // GPU INITIALIZATION.
-    //
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepLabel(pgTr("progress.steps.initGpu")); });
-
-    // Nothing uses the GPU before the file map is populated, so it is initialized in the background until then.
-    // The task sets isGPUReady, which is read once the queue has been shut down. It is declared before the queue so
-    // that it outlives the worker thread on every way out of this function.
-    bool isGPUReady = false;
-    TaskQueue gpuInit;
-    const auto initGPUTask = [pgd3d, &isGPUReady] {
-        // Check if GPU needs to be initialized.
-        Logger::info("Initializing GPU");
-        if (!pgd3d->initGPU()) {
-            Logger::critical("Failed to initialize GPU. Exiting.");
-            return;
-        }
-
-        if (!pgd3d->initShaders()) {
-            Logger::critical("Failed to initialize internal shaders. Exiting.");
-            return;
-        }
-
-        isGPUReady = true;
-    };
-    if (params.processing.multithread)
-        gpuInit.queueTask(initGPUTask);
-    else
-        initGPUTask();
-
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(1, numPreparingSteps); });
-    //
-    // END GPU INITIALIZATION.
-    //
 
     //
     // OUTPUT DIRECTORY INITIALIZATION.
@@ -459,7 +421,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     else
         initCacheTask();
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(2, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(1, numPreparingSteps); });
     //
     // END OUTPUT DIRECTORY INITIALIZATION.
     //
@@ -487,7 +449,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     // fingerprint once it has been loaded.
     const auto pluginFingerprint = computePluginFingerprint(*bg, activePlugins);
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(3, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(2, numPreparingSteps); });
     //
     // END PLUGIN VALIDATION.
     //
@@ -512,7 +474,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
         PGPlugin::populateObjs(params.output.dir / "PGPatcher.esp");
     }
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(4, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(3, numPreparingSteps); });
     //
     // END PLUGIN INITIALIZATION.
     //
@@ -582,7 +544,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
             pgmm->populateModFileMapVortex(bg->gameDataPath());
     }
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(5, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(4, numPreparingSteps); });
     //
     // END MOD MANAGER INITIALIZATION.
     //
@@ -621,19 +583,12 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     pgd->populateFileMap(true, params.processing.multithread);
     pgd->setLooseFileSource(nullptr);
 
-    // The GPU and the update cache are needed from here on.
-    gpuInit.waitForCompletion();
-    gpuInit.shutdown();
+    // The update cache is needed from here on.
     cacheInit.waitForCompletion();
     cacheInit.shutdown();
     if (ExceptionHandler::hasException()) {
         // A worker thread's exception is latched instead of thrown here. The preparation stops before the patch phase
         // deletes the previous output; the main thread reports the exception once the dialog closes.
-        return false;
-    }
-    if (!isGPUReady) {
-        // GPU initialization failed, which the task has reported, or it never ran. Either way the preparation ends
-        // here, like it did when the GPU was initialized on this thread.
         return false;
     }
 
@@ -642,7 +597,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     // Update cache: texture metadata of unchanged textures does not need to be read again.
     PGRunCache::seedTextureMetadata();
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(6, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(5, numPreparingSteps); });
     //
     // END POPULATING FILE MAP.
     //
@@ -668,7 +623,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
         return false;
     }
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(7, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(6, numPreparingSteps); });
     //
     // END VALIDATING DATA FILES.
     //
@@ -718,12 +673,6 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
         meshPatchers.shaderTransformPatchers[PatcherMeshShaderTransformParallaxToCM::fromShader()]
             = { PatcherMeshShaderTransformParallaxToCM::toShader(), PatcherMeshShaderTransformParallaxToCM::factory() };
         PatcherMeshShaderTransformParallaxToCM::loadOptions(!args.forceAlwaysCM);
-
-        // Initialize patcher hooks.
-        if (!PatcherTextureHookConvertToCM::initShader()) {
-            Logger::critical("Failed to initialize ConvertToCM shader");
-            return false;
-        }
     }
     if (params.postPatcher.disablePrePatchedMaterials) {
         Logger::debug("Adding Disable Pre-Patched Materials post-patcher");
@@ -732,11 +681,6 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     if (params.postPatcher.isFixSSSEnabled) {
         Logger::debug("Adding SSS fix post-patcher");
         meshPatchers.postPatchers.emplace_back(PatcherMeshPostFixSSS::factory());
-
-        if (!PatcherTextureHookFixSSS::initShader()) {
-            Logger::critical("Failed to initialize FixSSS shader");
-            return false;
-        }
     }
     if (params.postPatcher.isHairFlowMapEnabled) {
         Logger::debug("Adding Hair Flow Map post-patcher");
@@ -746,7 +690,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     const PatcherUtil::PatcherTextureSet texPatchers;
     PGPatcher::loadPatchers(meshPatchers, texPatchers);
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(8, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(7, numPreparingSteps); });
     //
     // END PATCHER INITIALIZATION.
     //
@@ -760,7 +704,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     if (ExceptionHandler::hasException())
         return false;
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(9, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(8, numPreparingSteps); });
 
     //
     // END OUTPUT DIRECTORY CLEANUP.
@@ -775,7 +719,7 @@ bool mainRunnerPrep(const ParallaxGenCLIArgs& args,
     if (ExceptionHandler::hasException())
         return false;
 
-    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(10, numPreparingSteps); });
+    progressWindow->CallAfter([progressWindow] { progressWindow->setStepProgress(9, numPreparingSteps); });
 
     // Initialize "Loading meshes" Step.
     progressWindow->CallAfter([progressWindow] {
@@ -1139,8 +1083,8 @@ void mainRunner(ParallaxGenCLIArgs& args,
     PGGlobals::setPGMM(&pgmm);
     auto pgd = PGDirectory(&bg, params.output.dir);
     PGGlobals::setPGD(&pgd);
-    auto pgd3d = PGD3D();
-    PGGlobals::setPGD3D(&pgd3d);
+    auto pgTextures = PGTextures();
+    PGGlobals::setPGTextures(&pgTextures);
 
     // Create progress dialog object.
     auto* progressWindow = new ProgressWindow(); // NOLINT(cppcoreguidelines-owning-memory)
