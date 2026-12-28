@@ -1,0 +1,2 @@
+<!-- Keeps MSBuild from importing the Directory.Packages.props of a repository this one is checked out in -->
+<Project />
