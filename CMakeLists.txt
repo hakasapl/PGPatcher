@@ -52,14 +52,36 @@ if(NOT DEFINED PG_VERSION OR NOT DEFINED PG_PRERELEASE)
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     OUTPUT_VARIABLE PG_VERSION
     OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE PG_DESCRIBED
+    ERROR_QUIET
   )
 
-  execute_process(
-    COMMAND git rev-list --count ${PG_VERSION}..HEAD
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    OUTPUT_VARIABLE PG_PRERELEASE
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-  )
+  if(PG_DESCRIBED EQUAL 0)
+    execute_process(
+      COMMAND git rev-list --count ${PG_VERSION}..HEAD
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      OUTPUT_VARIABLE PG_PRERELEASE
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+  else()
+    # No tag reaches a shallow clone or a tree without git; the commit still tells builds apart
+    execute_process(
+      COMMAND git rev-parse --short=12 HEAD
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      OUTPUT_VARIABLE PG_COMMIT
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      RESULT_VARIABLE PG_PARSED
+      ERROR_QUIET
+    )
+    if(NOT PG_PARSED EQUAL 0)
+      set(PG_COMMIT "unknown")
+    endif()
+    set(PG_VERSION "0.0.0")
+    set(PG_PRERELEASE 0)
+    set(PG_BUILD "+${PG_COMMIT}")
+    message(WARNING "No version tag reaches ${CMAKE_SOURCE_DIR}, so PGPatcher is built as ${PG_VERSION}${PG_BUILD}. "
+                    "Fetch the tags, or set PG_VERSION and PG_PRERELEASE.")
+  endif()
 endif()
 
 # Create res friendly version strings
@@ -67,9 +89,9 @@ string(REPLACE "." "," PG_VERSION_RES ${PG_VERSION})
 
 # if prerelease is greater than 0, append -prerelease to version string
 if (${PG_PRERELEASE} GREATER 0)
-  set(PG_FULL_VERSION "${PG_VERSION}-pre${PG_PRERELEASE}")
+  set(PG_FULL_VERSION "${PG_VERSION}-pre${PG_PRERELEASE}${PG_BUILD}")
 else()
-  set(PG_FULL_VERSION "${PG_VERSION}")
+  set(PG_FULL_VERSION "${PG_VERSION}${PG_BUILD}")
 endif()
 
 set(PG_VERSION_RES "${PG_VERSION_RES},${PG_PRERELEASE}")
