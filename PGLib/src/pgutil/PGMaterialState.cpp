@@ -90,7 +90,7 @@ struct ShaderField {
 };
 
 using ShaderFloatMember = float nifly::BSLightingShaderProperty::*;
-using ShaderUnsignedMember = uint32_t nifly::BSLightingShaderProperty::*;
+template<typename Value> using ShaderMember = Value nifly::BSLightingShaderProperty::*;
 using ShaderVector2Member = nifly::Vector2 nifly::BSLightingShaderProperty::*;
 using ShaderVector3Member = nifly::Vector3 nifly::BSLightingShaderProperty::*;
 using ShaderColor4Member = nifly::Color4 nifly::BSLightingShaderProperty::*;
@@ -135,19 +135,27 @@ ShaderField floatField(const char* key,
     };
 }
 
+// Value is uint32_t or an enum stored as one
+template<typename Value,
+         typename Owner>
 ShaderField unsignedField(const char* key,
-                          ShaderUnsignedMember member)
+                          Value Owner::* ownerMember)
 {
+    const ShaderMember<Value> member = ownerMember;
     return {
         .key = key,
-        .read = [member](const nifly::BSLightingShaderProperty& shader) { return nlohmann::json(shader.*member); },
+        .read =
+            [member](const nifly::BSLightingShaderProperty& shader) {
+                return nlohmann::json(static_cast<uint32_t>(shader.*member));
+            },
         .write =
             [member](nifly::BSLightingShaderProperty& shader, const nlohmann::json& value) {
                 uint32_t newValue = 0;
-                if (!PGMaterialState::unsignedFromJSON(value, newValue) || shader.*member == newValue)
+                if (!PGMaterialState::unsignedFromJSON(value, newValue)
+                    || static_cast<uint32_t>(shader.*member) == newValue)
                     return false;
 
-                shader.*member = newValue;
+                shader.*member = static_cast<Value>(newValue);
                 return true;
             },
         .isEqual = [member](const nifly::BSLightingShaderProperty& a,
