@@ -383,7 +383,7 @@ TEST_F(PGTexturesTest,
 }
 
 TEST_F(PGTexturesTest,
-       CountPixelValuesCountsEveryChannel)
+       ScanMaskFindsTheChannelsInUse)
 {
     // Red in the left half, green in the top half, blue too faint to count, opaque in the left quarter.
     const auto image = TestUtil::DDSBuilder::rgbaImage(16, 16, [](size_t x, size_t y) {
@@ -395,16 +395,66 @@ TEST_F(PGTexturesTest,
         };
     });
 
-    std::array<int, 4> counts { };
-    ASSERT_TRUE(PGTextures::countPixelValues(image, counts));
-    EXPECT_EQ(counts[0], 128);
-    EXPECT_EQ(counts[1], 128);
-    EXPECT_EQ(counts[2], 0);
-    EXPECT_EQ(counts[3], 64);
+    bool isMostlyOpaque = true;
+    std::array<bool, 3> hasValue { };
+    ASSERT_TRUE(PGTextures::scanMask(image, isMostlyOpaque, hasValue));
+    EXPECT_FALSE(isMostlyOpaque);
+    EXPECT_EQ(hasValue, (std::array { true, true, false }));
 
-    // Textures that are not powers of two are not counted.
+    // Textures that are not powers of two are not scanned.
     const auto odd = TestUtil::DDSBuilder::rgbaImage(48, 48);
-    EXPECT_FALSE(PGTextures::countPixelValues(odd, counts));
+    EXPECT_FALSE(PGTextures::scanMask(odd, isMostlyOpaque, hasValue));
+}
+
+TEST_F(PGTexturesTest,
+       ScanMaskReadsOnUntilTheAnswerIsCertain)
+{
+    bool isMostlyOpaque = true;
+    std::array<bool, 3> hasValue { };
+
+    // Transparent, with blue only in the last row.
+    const auto lateBlue = TestUtil::DDSBuilder::rgbaImage(256, 256, [](size_t, size_t y) {
+        return RGBA { .r = 200, .g = 200, .b = static_cast<uint8_t>(y == 255 ? 200 : 0), .a = 0 };
+    });
+    ASSERT_TRUE(PGTextures::scanMask(lateBlue, isMostlyOpaque, hasValue));
+    EXPECT_FALSE(isMostlyOpaque);
+    EXPECT_EQ(hasValue, (std::array { true, true, true }));
+
+    // Exactly half opaque, then one pixel more, in the last row.
+    for (const bool isOver : { false, true }) {
+        const auto mask = TestUtil::DDSBuilder::rgbaImage(256, 256, [isOver](size_t x, size_t y) {
+            const bool isOpaque = y < 128 || (isOver && y == 255 && x == 255);
+            return RGBA { .r = 200, .g = 200, .b = 200, .a = static_cast<uint8_t>(isOpaque ? 255 : 0) };
+        });
+        ASSERT_TRUE(PGTextures::scanMask(mask, isMostlyOpaque, hasValue));
+        EXPECT_EQ(isMostlyOpaque, isOver);
+    }
+}
+
+TEST_F(PGTexturesTest,
+       ScanMaskReadsBC7)
+{
+    bool isMostlyOpaque = false;
+    std::array<bool, 3> hasValue { };
+
+    const auto opaque = TestUtil::DDSBuilder::compress(
+        TestUtil::DDSBuilder::rgbaImage(
+            8,
+            8,
+            [](size_t x, size_t y) {
+                return RGBA { .r = static_cast<uint8_t>(x * 30), .g = static_cast<uint8_t>(y * 30), .b = 90, .a = 255 };
+            }),
+        DXGI_FORMAT_BC7_UNORM);
+    ASSERT_TRUE(PGTextures::scanMask(opaque, isMostlyOpaque, hasValue));
+    EXPECT_TRUE(isMostlyOpaque);
+
+    const auto transparent = TestUtil::DDSBuilder::compress(
+        TestUtil::DDSBuilder::rgbaImage(
+            8, 8, [](size_t, size_t) { return RGBA { .r = 200, .g = 0, .b = 200, .a = 0 }; }),
+        DXGI_FORMAT_BC7_UNORM);
+    ASSERT_TRUE(PGTextures::scanMask(transparent, isMostlyOpaque, hasValue));
+    EXPECT_FALSE(isMostlyOpaque);
+    EXPECT_EQ(hasValue, (std::array { true, false, true }));
 }
 
 TEST_F(PGTexturesTest,

@@ -101,9 +101,9 @@ void clearGreenAndBlue(const DirectX::Image& linear)
     }
 }
 
-/// Calls rowsFn for consecutive strips of an image, each as linear RGBA rows.
+/// Calls rowsFn for consecutive strips of an image, each as linear RGBA rows, until it returns false.
 bool forEachLinearStrip(const DirectX::Image& image,
-                        const std::function<void(std::size_t firstRow,
+                        const std::function<bool(std::size_t firstRow,
                                                  const DirectX::Image& strip)>& rowsFn)
 {
     const bool isCompressed = DirectX::IsCompressed(image.format);
@@ -116,7 +116,8 @@ bool forEachLinearStrip(const DirectX::Image& image,
         strip.slicePitch = ((strip.height + rowsPerPitch - 1) / rowsPerPitch) * image.rowPitch;
 
         if (image.format == linearFormat) {
-            rowsFn(y, strip);
+            if (!rowsFn(y, strip))
+                return true;
             continue;
         }
 
@@ -129,10 +130,30 @@ bool forEachLinearStrip(const DirectX::Image& image,
 
         if (isRedOnly(image.format))
             clearGreenAndBlue(*linear.GetImage(0, 0, 0));
-        rowsFn(y, *linear.GetImage(0, 0, 0));
+        if (!rowsFn(y, *linear.GetImage(0, 0, 0)))
+            return true;
     }
 
     return true;
+}
+
+/// Counts the pixels of BC7 blocks whose mode has no alpha, which decode as opaque. 0 for any other format.
+std::size_t countAlphalessPixels(const DirectX::Image& image)
+{
+    constexpr std::size_t blockBytes = 16;
+    constexpr std::size_t blockPixels = 16;
+    constexpr std::uint8_t alphalessModes = 0x0F;
+
+    const bool isBC7 = image.format == DXGI_FORMAT_BC7_UNORM || image.format == DXGI_FORMAT_BC7_UNORM_SRGB
+        || image.format == DXGI_FORMAT_BC7_TYPELESS;
+    if (!isBC7 || image.width < bcBlockRows || image.height < bcBlockRows)
+        return 0;
+
+    // The lowest set bit of a block is its mode; 0 to 3 have no alpha
+    std::size_t count = 0;
+    for (std::size_t offset = 0; offset < image.slicePitch; offset += blockBytes)
+        count += (image.pixels[offset] & alphalessModes) ? blockPixels : 0;
+    return count;
 }
 
 /// Writes the first rowCount linear rows of source into dest from destRow on, in dest's format.
@@ -234,61 +255,73 @@ bool PGTextures::checkIfCM(const std::filesystem::path& ddsPath,
         return false;
     }
 
-    std::array<int, 4> values { };
-    if (!countPixelValues(image, values)) {
+    bool isMostlyOpaque = false;
+    std::array<bool, 3> hasValue { };
+    if (!scanMask(image, isMostlyOpaque, hasValue)) {
         result = false;
         return false;
     }
 
-    const size_t numPixels = ddsImageMeta.width * ddsImageMeta.height;
-    if (values[3] > numPixels / 2) {
-        // Check alpha.
+    if (isMostlyOpaque) {
         result = false;
         return true;
     }
 
-    if (values[0] > 0)
+    if (hasValue[0])
         hasEnvMask = true;
 
-    if (values[1] > 0) {
-        // Check green.
+    if (hasValue[1])
         hasGlosiness = true;
-    }
 
-    if (values[2] > 0)
+    if (hasValue[2])
         hasMetalness = true;
 
     result = true;
     return true;
 }
 
-bool PGTextures::countPixelValues(const DirectX::ScratchImage& image,
-                                  std::array<int,
-                                             4>& outData)
+bool PGTextures::scanMask(const DirectX::ScratchImage& image,
+                          bool& isMostlyOpaque,
+                          std::array<bool,
+                                     3>& hasValue)
 {
     const DirectX::Image* top = topMip(image);
     if (!top)
         return false;
 
-    std::array<int, 4> counts { };
-    const bool isDecoded = forEachLinearStrip(*top, [&counts](std::size_t, const DirectX::Image& strip) {
+    const std::size_t pixelCount = top->width * top->height;
+    const std::size_t half = pixelCount / 2;
+    if (countAlphalessPixels(*top) > half) {
+        isMostlyOpaque = true;
+        hasValue = { };
+        return true;
+    }
+
+    std::size_t opaque = 0;
+    std::size_t remaining = pixelCount;
+    DirectX::XMVECTOR highest = DirectX::XMVectorZero();
+    std::array<bool, 3> isUsed { };
+    const bool isDecoded = forEachLinearStrip(*top, [&](std::size_t, const DirectX::Image& strip) {
         for (std::size_t row = 0; row < strip.height; ++row) {
-            const DirectX::XMFLOAT4A* pixels = linearRow(strip, row);
-            for (std::size_t x = 0; x < strip.width; ++x) {
-                DirectX::XMFLOAT4 pixel;
-                DirectX::XMStoreFloat4(&pixel,
-                                       DirectX::XMVectorScale(DirectX::XMLoadFloat4A(&pixels[x]), maxChannelValue));
-                counts[0] += pixel.x >= minValueChannel ? 1 : 0;
-                counts[1] += pixel.y >= minValueChannel ? 1 : 0;
-                counts[2] += pixel.z >= minValueChannel ? 1 : 0;
-                counts[3] += pixel.w > opaqueAlpha ? 1 : 0;
+            for (const auto& pixel : std::span(linearRow(strip, row), strip.width)) {
+                const DirectX::XMVECTOR value = DirectX::XMVectorScale(DirectX::XMLoadFloat4A(&pixel), maxChannelValue);
+                highest = DirectX::XMVectorMax(highest, value);
+                opaque += DirectX::XMVectorGetW(value) > opaqueAlpha ? 1 : 0;
             }
         }
+        remaining -= strip.width * strip.height;
+
+        isUsed = { DirectX::XMVectorGetX(highest) >= minValueChannel,
+                   DirectX::XMVectorGetY(highest) >= minValueChannel,
+                   DirectX::XMVectorGetZ(highest) >= minValueChannel };
+        const bool isAlphaDecided = opaque > half || opaque + remaining <= half;
+        return !isAlphaDecided || (opaque <= half && !(isUsed[0] && isUsed[1] && isUsed[2]));
     });
     if (!isDecoded)
         return false;
 
-    outData = counts;
+    isMostlyOpaque = opaque > half;
+    hasValue = isMostlyOpaque ? std::array<bool, 3> { } : isUsed;
     return true;
 }
 
@@ -324,7 +357,8 @@ bool PGTextures::transformTexture(const DirectX::ScratchImage& inTexture,
                 inRows[k] = linearRow(strip, (row * kernel.scale) + k);
             kernel.run(inRows, std::span(linearRow(stripImage, row), outWidth));
         }
-        isStored = isStored && storeRows(stripImage, outRows, topImage, firstRow / kernel.scale);
+        isStored = storeRows(stripImage, outRows, topImage, firstRow / kernel.scale);
+        return isStored;
     });
     if (!isDecoded || !isStored)
         return false;

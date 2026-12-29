@@ -86,16 +86,18 @@ public:
                                  DXGI_FORMAT outFormat);
 
     /**
-     * @brief Count, per channel, the pixels of the top mip that carry a value
+     * @brief Scan the top mip of a mask for what classifies it, decoding no more of it than the answer needs
      *
      * @param image input image, a single 2D image whose dimensions are powers of two
-     * @param[out] outData number of pixels with red, green, blue >= 4/255 and the number of pixels with alpha 255
+     * @param[out] isMostlyOpaque true if more than half of the pixels have alpha 255
+     * @param[out] hasValue whether any pixel has red, green, blue >= 4/255; all false for a mostly opaque mask
      * @return true on success
      * @return false if the input is not such a texture or cannot be decoded
      */
-    static bool countPixelValues(const DirectX::ScratchImage& image,
-                                 std::array<int,
-                                            4>& outData);
+    static bool scanMask(const DirectX::ScratchImage& image,
+                         bool& isMostlyOpaque,
+                         std::array<bool,
+                                    3>& hasValue);
 
     //
     // Instance Functions.
