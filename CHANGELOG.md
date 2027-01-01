@@ -2,6 +2,7 @@
 
 ## UNRELEASED
 
+- [Common] Fixed an extra leading backslash in texture paths when using `rename` with `match1` through `match8` in PBR JSON files.
 - [PGLite] PGLite now requires SKSE Menu Framework 3.4 or later for its settings, editor and loading progress. If the framework is unavailable, PGLite disables itself and shows a warning. Open **PGLite** in the Mod Control Panel, where each former tab of the PGLite menu is a page of its own.
 - [PGLite] Removed the first-run welcome message. Opening the settings page no longer creates or updates `settings.json`.
 - [PGLite] Fixed the language selector showing the code `zh_cn` instead of `简体中文` while another language is selected.

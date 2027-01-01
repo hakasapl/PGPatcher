@@ -744,6 +744,10 @@ void PatcherMeshShaderTruePBR::insertTruePBRData(std::map<size_t,
         const auto renameField = curCfg["rename"].get<std::string>();
         if (!StringUtil::asciiFastIEquals(renameField, matchedField))
             matchedField = StringUtil::utf8toUTF16(renameField);
+
+        // loadedEntry adds a separator for suffix replacements. A whole-path rename has no folder before it.
+        if (texPath.empty() && matchedField.starts_with(L'\\'))
+            matchedField.erase(0, 1);
     }
 
     // PBR prefix path for the shape. PBR is always enabled for a matched entry: the legacy "pbr" JSON field is
