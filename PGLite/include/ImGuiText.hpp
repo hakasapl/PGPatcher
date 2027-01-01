@@ -2,16 +2,58 @@
 
 #include "PGTranslation.hpp"
 
-#include <imgui.h>
+#include <SKSEMenuFramework.h>
 
 #include <cstddef>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+namespace PGLite {
+namespace ImGui = ImGuiMCP;
+using ImGui::ImVec2;
+using ImGui::ImVec4;
+}
+
 /// @brief Text helpers of the Dear ImGui windows of PGLite (Menu, Editor): translated strings with their printf
 /// placeholders filled in, and Dear ImGui's text calls for a string drawn as it is.
 namespace PGLite::ImGuiText {
+
+/// @brief SMF exposes the buffer form of InputText. Resize the string before ImGui writes the edited UTF-8 text.
+inline bool inputText(const char* label,
+                      std::string& value)
+{
+    const auto resize = [](ImGui::ImGuiInputTextCallbackData* data) {
+        auto& text = *static_cast<std::string*>(data->UserData);
+        text.resize(static_cast<std::size_t>(data->BufTextLen));
+        data->Buf = text.data();
+        return 0;
+    };
+    return ImGui::InputText(
+        label, value.data(), value.capacity() + 1, ImGui::ImGuiInputTextFlags_CallbackResize, resize, &value);
+}
+
+/**
+ * @brief Ends what an exception left open in a window of PGLite, so that the drawing goes on after the window. SMF's
+ * own windows are around it, and an unbalanced stack would break the pages of every other mod.
+ *
+ * @param window The window that was current when the drawing that threw started, begun by PGLite.
+ */
+inline void recoverWindow(const ImGui::ImGuiWindow* window)
+{
+    while (true) {
+        // This ends a table, whose scrolling child is a window of its own.
+        ImGui::ErrorCheckEndWindowRecover(nullptr, nullptr);
+        const auto* const current = ImGui::GetCurrentWindowRead();
+        if (current == window)
+            return;
+
+        if (current->Flags & ImGui::ImGuiWindowFlags_ChildWindow)
+            ImGui::EndChild();
+        else
+            ImGui::End();
+    }
+}
 
 /// @brief A string of the translation files (translations at the repository root), which both programs share.
 inline std::string tr(const char* key) { return PGTranslation::tr(key); }

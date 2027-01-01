@@ -44,15 +44,14 @@ namespace PGLite {
  * again after every Apply of the menu (Runtime::applyEdit()); what it did not stays in the editor only, until its own
  * Apply. The game's next start reads the files.
  *
- * The editor needs MeshReloadFramework, which is what shows an Apply: without it pgedit refuses, the editor's key does
- * nothing and the editor never opens. Everything runs on the thread that draws, except the reading of the meshes, the
- * counting of the loaded meshes and Apply, which run in the background.
+ * The editor needs MeshReloadFramework to show changes in game. Without it pgedit refuses to open the editor.
+ * Everything runs on the main thread except reading meshes, counting loaded meshes and applying edits.
  */
 class Editor {
 public:
-    /// @brief The record model pgedit edits, with the name the console gave it.
+    /// @brief Keep the mesh path and label so reopening does not require a live console reference.
     struct Target {
-        const RE::TESModel* model = nullptr;
+        std::string loadPath;
         std::string label;
     };
 
@@ -67,16 +66,11 @@ public:
     /// is selected again. The thread that draws.
     void open(Target target);
 
-    /// @brief Shows the editor on the target it had, which is none before the first pgedit. The thread that draws.
-    void show();
+    /// @brief Resumes the last edit, or returns false if no target has been opened this session.
+    [[nodiscard]] bool reopen();
 
-    [[nodiscard]] bool isShown() const { return m_isShown; }
-
-    void close() { m_isShown = false; }
-
-    /// @brief Draws the window into the menu's frame and takes in what the background work finished. The thread that
-    /// draws, inside a Dear ImGui frame.
-    void draw();
+    /// @brief Draws the editor and processes completed background work. Returns whether SMF should keep it open.
+    [[nodiscard]] bool draw();
 
 private:
     enum class Kind : std::uint8_t { PBR, ComplexMaterial, Parallax };
@@ -288,7 +282,7 @@ private:
     [[nodiscard]] WorkingFile* workingFile(const Item& item);
 
     /// @brief The shape selected on the mesh shown, 0 until one is.
-    [[nodiscard]] std::size_t& selectedShape() { return m_selectedShapes[m_loadPath]; }
+    [[nodiscard]] std::size_t& selectedShape() { return m_selectedShapes[m_target.loadPath]; }
 
     /// @brief The entry a value changed goes into: the edited PBR entry, or the whole JSON of a texture.
     [[nodiscard]] nlohmann::ordered_json* editedEntry(const Item& item);
@@ -374,10 +368,7 @@ private:
     void saveFiles(const std::set<std::string>& files);
 
     Runtime* m_runtime;
-    /// @brief Read from other threads too, by the menu's isOpen().
-    std::atomic<bool> m_isShown { false };
     Target m_target;
-    std::string m_loadPath;
     unsigned m_planGeneration = 0;
 
     std::future<Analysis> m_analysisFuture;

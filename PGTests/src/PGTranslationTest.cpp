@@ -54,6 +54,19 @@ TEST_F(PGTranslationTest,
 }
 
 TEST_F(PGTranslationTest,
+       FallbackLookupIgnoresTheActiveLanguage)
+{
+    PGTranslation::init(m_dir.path(), "de");
+    EXPECT_EQ(PGTranslation::tr("a.b"), "Biene");
+    EXPECT_EQ(PGTranslation::trFallback("a.b"), "Bee");
+    EXPECT_EQ(PGTranslation::trFallback("missing.key"), "missing.key");
+
+    // The strings of an earlier folder do not outlive it.
+    PGTranslation::init(m_dir / "missing", "de");
+    EXPECT_EQ(PGTranslation::trFallback("a.b"), "a.b");
+}
+
+TEST_F(PGTranslationTest,
        UnknownKeysShowTheKey)
 {
     PGTranslation::init(m_dir.path(), "de");

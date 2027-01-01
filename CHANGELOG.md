@@ -2,9 +2,16 @@
 
 ## UNRELEASED
 
+- [Common] Fixed an extra leading backslash in texture paths when using `rename` with `match1` through `match8` in PBR JSON files.
+- [PGLite] PGLite now requires SKSE Menu Framework 3.4 or later for its settings, editor and loading progress. If the framework is unavailable, PGLite disables itself and shows a warning. Open **PGLite** in the Mod Control Panel, where each former tab of the PGLite menu is a page of its own.
+- [PGLite] Removed the first-run welcome message. Opening the settings page no longer creates or updates `settings.json`.
+- [PGLite] Fixed the language selector showing the code `zh_cn` instead of `简体中文` while another language is selected.
+- [PGLite] Apply now pauses the game and interface while rebuilding the patch plan. Mesh reload progress updates once the game resumes.
+- [PGLite] Removed the standalone menu and editor hotkeys (`iMenuKey` and `iEditorKey`) and the four menu control DLL exports. Run `pgedit` with nothing selected to reopen the last object you opened in the editor this session.
 - [Common] The "smooth_angle" PBR json field no longer opens seams between two shapes it applies to that shade as one surface in the original mesh, seen as hard edges in snow and lighting on thatched roofs
 - [Common] Fixed Add Hair Flow Map not setting the flow map on meshes with fewer than 8 texture slots when no shader patcher is enabled
 - [Common] Add Hair Flow Map now reads a hair sidecar next to the normal map (`<normal>.json`, see `schema/hair.schema.json`): `normal_flow` adds the Community Shaders `CSHairNormalFlow` marker for normal maps that hold the flow map, and `flow_map` names the flow map in place of the `_flow` match
+- [Common] A mesh file that declares more data than it holds is now rejected as corrupt when it is read
 - [PGPatcher] Added `pgtools run`, which runs PGPatcher over the load order with its saved settings and without its user interface
 
 ## [2.6.0] - 2026-12-10

@@ -5,7 +5,6 @@
 #include "ClassificationCache.hpp"
 #include "ConsoleCommands.hpp"
 #include "Environment.hpp"
-#include "Hooks.hpp"
 #include "LightPlacerBridge.hpp"
 #include "Logging.hpp"
 #include "Menu.hpp"
@@ -220,15 +219,8 @@ bool Runtime::load()
         return true;
     }
 
-    if (!SKSE::GetMessagingInterface()->RegisterListener(&Runtime::onMessage)) {
+    if (!SKSE::GetMessagingInterface()->RegisterListener(&Runtime::onMessage))
         disable(PGTranslation::tr("pglite.disabled.noMessaging"), false);
-        return true;
-    }
-
-    // The menu's redirects write their calls into the SKSE trampoline (Hooks). The interface draws are redirected now,
-    // before anything renders, through the Address Library checked above, and draw nothing until the menu exists.
-    SKSE::AllocTrampoline(Hooks::trampolineSize);
-    Hooks::installEarly();
 
     return true;
 }
@@ -245,20 +237,10 @@ std::optional<std::string> Runtime::disableReason() const
     return m_disableReason;
 }
 
-void Runtime::setMenuKeyEnabled(bool isEnabled)
-{
-    // Runtime only, as PGLite.ini stays the player's: the plugin that turned the key off says so again every session.
-    if (m_isMenuKeyEnabled.exchange(isEnabled) != isEnabled)
-        Logger::info("Another plugin {} the menu key", isEnabled ? "enabled" : "disabled");
-}
-
 Runtime::Status Runtime::status() const
 {
     Status status;
-    status.isActive = m_isActive;
-    status.isReady = m_isReady;
     status.isEnabled = m_isEnabled;
-    status.disableReason = disableReason();
     status.usedMeshes = m_uses.byPath().size();
     for (const auto& [path, uses] : m_uses.byPath())
         status.uses += uses.size();
@@ -282,7 +264,6 @@ Runtime::Status Runtime::status() const
     if (m_isReady && m_environment)
         status.mo2Instance = m_environment->mo2InstanceDir();
     status.offlineOutput = m_offlineOutput;
-    status.stage = m_stage;
 
     return status;
 }
@@ -293,6 +274,13 @@ void Runtime::onMessage(SKSE::MessagingInterface::Message* message)
         return;
 
     auto& runtime = instance();
+    if (message->type == SKSE::MessagingInterface::kPostPostLoad) {
+        // All plugins have loaded and SMF has not started iterating its callbacks on the loading screen yet.
+        runtime.m_menu = std::make_unique<Menu>(runtime);
+        if (!runtime.m_menu->install())
+            runtime.m_menu.reset();
+        return;
+    }
     if (message->type == SKSE::MessagingInterface::kInputLoaded) {
         runtime.onInputLoaded();
         return;
@@ -300,7 +288,6 @@ void Runtime::onMessage(SKSE::MessagingInterface::Message* message)
     if (message->type != SKSE::MessagingInterface::kDataLoaded)
         return;
 
-    // A disabled PGLite installs nothing, no hooks, no menu, no streams: the notice is all the game sees of it.
     if (const auto reason = runtime.disableReason()) {
         showNotice(PGTranslation::trFormat("pglite.disabled.notice", *reason));
         return;
@@ -312,12 +299,6 @@ void Runtime::onMessage(SKSE::MessagingInterface::Message* message)
         return;
     }
 
-    // The menu's hooks draw the loading line into the frames presented during the wait below.
-    runtime.m_menu = std::make_unique<Menu>(runtime);
-    if (Hooks::install(*runtime.m_menu))
-        runtime.m_installedMenu = runtime.m_menu.get();
-    else
-        runtime.m_menu.reset();
     ConsoleCommands::install();
 
     // This message comes on the thread that loaded the data, while the main thread waits for the load and opens the
@@ -537,6 +518,10 @@ void Runtime::onDataLoaded()
 
 std::optional<std::string> Runtime::detectDisableCondition() const
 {
+    // Registration happens at post-post-load. Skip the early build on failure and show the notice at data load.
+    if (!m_menu)
+        return PGTranslation::tr("pglite.disabled.noMenuFramework");
+
     // An offline output is accepted when it was generated in PGLite mode: its stock records let PGLite put the
     // records back (OfflineOutput). Any other is for playing without PGLite.
     if (!OfflineOutput::hasStockRecords() && OfflineOutput::isPresent())

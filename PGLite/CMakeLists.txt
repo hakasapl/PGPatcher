@@ -17,6 +17,9 @@ set(VCPKG_TARGET_TRIPLET "x64-windows-static" CACHE STRING "")
 if(POLICY CMP0091)
   cmake_policy(SET CMP0091 NEW)
 endif()
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 if(POLICY CMP0167)
   cmake_policy(SET CMP0167 NEW)
 endif()
@@ -95,8 +98,15 @@ find_package(bsa REQUIRED CONFIG)
 find_package(Boost REQUIRED)
 find_package(directxtex REQUIRED CONFIG)
 find_package(nlohmann_json REQUIRED CONFIG)
-find_package(imgui REQUIRED CONFIG)
 find_path(SIMPLEINI_INCLUDE_DIRS "SimpleIni.h" REQUIRED)
+
+# SMF owns ImGui. Its header resolves the API from the loaded SKSE plugin at runtime.
+include(FetchContent)
+FetchContent_Declare(smf
+  URL https://codeload.github.com/QTR-Modding/SKSE-Menu-Framework-3-API/zip/1dcb70179076aae4ab626f43c5baab2735ca5877
+  URL_HASH SHA256=c1ba8e7794839ab374ff4de6303bba8b6637b162785b59203031cd0f76f17462
+)
+FetchContent_MakeAvailable(smf)
 
 #
 # PGLib, compiled as a static library from the units the runtime shares with the offline programs
@@ -161,7 +171,7 @@ file(READ "${PG_RUNNING_GIF}" PG_RUNNING_GIF_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PG_RUNNING_GIF_BYTES "${PG_RUNNING_GIF_HEX}")
 configure_file(include/RunningGif.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/RunningGif.h" @ONLY)
 
-# The icon of the menu's title bar and corner panels: the launcher's icon as a red wireframe (resources/icon.ico).
+# The icon of the Status page: the launcher's icon as a red wireframe (resources/icon.ico).
 set(PG_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.ico")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PG_ICON}")
 file(READ "${PG_ICON}" PG_ICON_HEX HEX)
@@ -195,4 +205,5 @@ target_compile_definitions(PGLite PRIVATE
 target_precompile_headers(PGLite PRIVATE include/PCH.h)
 target_include_directories(PGLite PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated" ${SIMPLEINI_INCLUDE_DIRS}
   ${STB_INCLUDE_DIRS})
-target_link_libraries(PGLite PRIVATE CommonLibSSE::CommonLibSSE PGLibRuntime imgui::imgui)
+target_include_directories(PGLite SYSTEM PRIVATE "${smf_SOURCE_DIR}")
+target_link_libraries(PGLite PRIVATE CommonLibSSE::CommonLibSSE PGLibRuntime)

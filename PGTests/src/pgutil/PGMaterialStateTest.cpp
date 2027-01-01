@@ -58,7 +58,7 @@ void setNonDefaultValues(nifly::BSLightingShaderProperty& shader)
     shader.uvScale = nifly::Vector2(2, 3);
     shader.emissiveColor = nifly::Vector3(0.1F, 0.2F, 0.3F);
     shader.emissiveMultiple = 2.5F;
-    shader.textureClampMode = 0;
+    shader.textureClampMode = nifly::CLAMP_S_CLAMP_T;
     shader.alpha = 0.5F;
     shader.refractionStrength = 0.1F;
     shader.glossiness = 12.5F;
@@ -235,7 +235,7 @@ TEST(PGMaterialStateTest,
     EXPECT_FALSE(PGMaterialState::isShaderEqual(*a, *b));
     b->sparkleParameters = a->sparkleParameters;
 
-    b->textureClampMode = 0;
+    b->textureClampMode = nifly::CLAMP_S_CLAMP_T;
     EXPECT_FALSE(PGMaterialState::isShaderEqual(*a, *b));
     b->textureClampMode = a->textureClampMode;
 

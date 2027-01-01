@@ -19,6 +19,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <windows.h>
@@ -152,7 +153,7 @@ std::string editorIDOf(RE::TESForm& form)
     return editorID ? std::string(editorID) : std::string();
 }
 
-/// @brief Opens the editor on the mesh of the selected reference, or of the reference or base the argument names.
+/// @brief Edits the named form or selected reference, or resumes the last edit when neither is given.
 void edit(RE::TESObjectREFR* selected,
           const std::vector<std::string>& arguments)
 {
@@ -171,15 +172,22 @@ void edit(RE::TESObjectREFR* selected,
         }
     }
 
-    const auto* const model = form ? editedModel(*form) : nullptr;
-    if (!model || Runtime::loadPath(*model).empty()) {
-        print(PGTranslation::tr("pglite.console.editNoMesh"));
+    auto* const menu = Runtime::instance().menu();
+    if (!menu || !menu->canEdit()) {
+        print(PGTranslation::tr("pglite.console.editUnavailable"));
         return;
     }
 
-    auto* const menu = Runtime::instance().menu();
-    if (!menu) {
-        print(PGTranslation::tr("pglite.console.editNoMenu"));
+    if (!form) {
+        if (!menu->openEditor())
+            print(PGTranslation::tr("pglite.console.editNoMesh"));
+        return;
+    }
+
+    const auto* const model = editedModel(*form);
+    auto loadPath = model ? Runtime::loadPath(*model) : std::string();
+    if (loadPath.empty()) {
+        print(PGTranslation::tr("pglite.console.editNoMesh"));
         return;
     }
 
@@ -191,7 +199,7 @@ void edit(RE::TESObjectREFR* selected,
         label += std::format(" ({})", editorID);
     Logger::info("Console: editing the mesh of {}", label);
     print(PGTranslation::trFormat("pglite.console.editing", label));
-    menu->requestEdit({ .model = model, .label = std::move(label) });
+    std::ignore = menu->openEditor({ .loadPath = std::move(loadPath), .label = std::move(label) });
 }
 
 constexpr std::array<Command, 3> commands = {
