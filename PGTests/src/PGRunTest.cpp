@@ -205,12 +205,14 @@ TEST(PGRunLoggerTest,
      OnlyTheLogsOfEarlierRunsAreDeleted)
 {
     const TestUtil::TempDir dir;
-    for (const auto* name : { L"PGPatcher.log",
-                              L"PGPatcher.1.log",
-                              L"PGPatcher.12.log",
-                              L"PGPatcher-backup.log",
-                              L"PGPatcher.old.log",
-                              L"other.log" })
+    for (const auto* name : {
+             L"PGPatcher.log",
+             L"PGPatcher.1.log",
+             L"PGPatcher.12.log",
+             L"PGPatcher-backup.log",
+             L"PGPatcher.old.log",
+             L"other.log",
+         })
         TestUtil::writeFile(dir / name, "old");
 
     PGRun::initLogger(dir / L"PGPatcher.log", false, false);
@@ -249,10 +251,12 @@ protected:
 
     [[nodiscard]] nlohmann::json settings() const
     {
-        return { { "game", { { "dir", TestUtil::pathToUTF8(m_fake.gameDir()) }, { "type", 0 } } },
-                 { "modmanager", { { "type", 0 } } },
-                 { "output", { { "dir", TestUtil::pathToUTF8(outDir()) }, { "zip", false } } },
-                 { "shaderpatcher", { { "parallax", true }, { "complexmaterial", false }, { "truepbr", false } } } };
+        return {
+            { "game", { { "dir", TestUtil::pathToUTF8(m_fake.gameDir()) }, { "type", 0 } } },
+            { "modmanager", { { "type", 0 } } },
+            { "output", { { "dir", TestUtil::pathToUTF8(outDir()) }, { "zip", false } } },
+            { "shaderpatcher", { { "parallax", true }, { "complexmaterial", false }, { "truepbr", false } } },
+        };
     }
 
     void writeSettings(const nlohmann::json& params) const
