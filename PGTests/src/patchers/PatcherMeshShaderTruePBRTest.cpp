@@ -437,6 +437,32 @@ TEST_F(PatcherMeshShaderTruePBRTest,
 }
 
 TEST_F(PatcherMeshShaderTruePBRTest,
+       ExactSlotRenameReplacesTheWholeTexturePath)
+{
+    TestUtil::writeFile(dataDir() / L"pbrnifpatcher\\rename.json", R"([
+  {"match1": "textures\\a\\exact.dds", "rename": "textures\\pbr\\c\\metal"},
+  {"match2": "a\\wood_n.dds", "rename": "textures\\pbr\\c\\cloth"}
+])");
+    m_pgd->populateFileMap(false, false);
+    PatcherMeshShaderTruePBR::loadStatics({ L"pbrnifpatcher\\rename.json" }, false);
+    PatcherMeshShaderTruePBR patcher(meshPath, &m_builder.nif());
+
+    auto exact = slots(L"textures\\a\\exact.dds");
+    auto matches = matchesFor(patcher, exact);
+    ASSERT_EQ(matches.size(), 1U);
+    patcher.applyPatchSlots(exact, matches[0]);
+    EXPECT_EQ(exact[0], L"textures\\pbr\\c\\metal.dds");
+    EXPECT_EQ(exact[1], L"textures\\pbr\\c\\metal_n.dds");
+    EXPECT_EQ(exact[5], L"textures\\pbr\\c\\metal_rmaos.dds");
+
+    auto wood = slots(L"textures\\a\\wood.dds", L"textures\\a\\wood_n.dds");
+    matches = matchesFor(patcher, wood);
+    ASSERT_EQ(matches.size(), 1U);
+    patcher.applyPatchSlots(wood, matches[0]);
+    EXPECT_EQ(wood[0], L"textures\\pbr\\c\\cloth.dds");
+}
+
+TEST_F(PatcherMeshShaderTruePBRTest,
        LockedSlotsRenamesAndSlotOverridesAreHonored)
 {
     PatcherMeshShaderTruePBR furniture(L"meshes\\furniture\\chair.nif", &m_builder.nif());

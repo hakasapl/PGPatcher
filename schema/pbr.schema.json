@@ -242,7 +242,7 @@
         },
         "rename": {
           "type": "string",
-          "description": "Replaces the part matched by match_diffuse or match_normal in the output prefix; the folders before it are kept. For example match_diffuse \"rock01\" with rename \"rock01_pbr\" gives textures\\pbr\\landscape\\rock01_pbr for textures\\landscape\\rock01.dds."
+          "description": "Replaces the part matched by match_diffuse or match_normal in the output prefix; the folders before it are kept. With match1 through match8 alone, rename replaces the entire output prefix. Include textures\\pbr\\ and omit the file extension. For example match_diffuse \"rock01\" with rename \"rock01_pbr\" gives textures\\pbr\\landscape\\rock01_pbr for textures\\landscape\\rock01.dds."
         },
         "delete": {
           "type": "boolean",
