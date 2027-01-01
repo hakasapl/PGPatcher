@@ -35,6 +35,9 @@ pg_add_compiled_shaders(PGTestsShaders ${CMAKE_CURRENT_SOURCE_DIR}/cshaders ${CM
 add_dependencies(${TEST_EXE_NAME} PGTestsShaders)
 target_include_directories(${TEST_EXE_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 
+# Run by the tests of its exit codes
+add_dependencies(${TEST_EXE_NAME} pgtools)
+
 target_link_libraries(${TEST_EXE_NAME} PRIVATE
     PGLib
     GTest::gtest

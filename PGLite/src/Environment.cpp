@@ -46,6 +46,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -337,7 +338,7 @@ void Environment::initializeModManager()
                 std::error_code ec;
                 if (m_mo2DataFolder
                     && std::filesystem::equivalent(m_mo2DataFolder->instanceDir(), m_mo2InstanceDir, ec)) {
-                    m_modManager->populateModFileMapMO2(*m_mo2DataFolder, { });
+                    std::ignore = m_modManager->populateModFileMapMO2(*m_mo2DataFolder, { });
                 } else {
                     const auto view = MO2DataFolder::read(m_mo2InstanceDir,
                                                           Settings::dataFolder(),
@@ -346,7 +347,7 @@ void Environment::initializeModManager()
                                                               .shouldMultithread = m_params.processing.multithread,
                                                               .shouldListDataFolder = false,
                                                           });
-                    m_modManager->populateModFileMapMO2(view, { });
+                    std::ignore = m_modManager->populateModFileMapMO2(view, { });
                 }
             }
         } else if (m_params.modManager.type == PGModManager::ModManagerType::Vortex) {

@@ -2,16 +2,11 @@
 #include "GUI/ProgressWindow.hpp"
 #include "GUI/WXLoggerSink.hpp"
 #include "PGConfig.hpp"
-#include "PGD3D.hpp"
-#include "PGDirectory.hpp"
-#include "PGGlobals.hpp"
 #include "PGHandlers.hpp"
 #include "PGLocale.hpp"
-#include "PGModManager.hpp"
 #include "PGPatcherGlobals.hpp"
 #include "PGRun.hpp"
 #include "PGUI.hpp"
-#include "common/BethesdaGame.hpp"
 #include "util/ExceptionHandler.hpp"
 #include "util/Logger.hpp"
 #include "util/TaskPoolRunner.hpp"
@@ -139,18 +134,9 @@ void mainRunner(ParallaxGenCLIArgs& args,
     if (!autostart)
         updateOutput = PGUI::showLauncher(pgc, params);
 
-    // The DynDOLOD files are only generated for PBR. The launcher turns the option off without the TruePBR patcher;
-    // an autostart reads the config as it is.
-    if (!params.shaderPatcher.isTruePBREnabled)
-        params.processing.isPGLiteMode = false;
-
-    // Paths in the config may be relative to the PGPatcher.exe folder: the config keeps them as typed, the run uses
-    // the resolved paths.
-    PGConfig::resolveRelativePaths(params);
-
     // Validate config.
     std::vector<std::string> errors;
-    if (!PGConfig::validateParams(params, errors)) {
+    if (!PGConfig::prepareRunParams(params, errors)) {
         // This should never happen because there is a frontend validation that would have to be bypassed.
         std::string errorList;
         for (const auto& error : errors)
@@ -175,15 +161,7 @@ void mainRunner(ParallaxGenCLIArgs& args,
 #endif
 
     // Create relevant objects.
-    // FIXME: Control the lifetime of these in PGLib.
-    auto bg = BethesdaGame(params.game.type, params.game.dir);
-    PGGlobals::setBG(&bg);
-    auto pgmm = PGModManager(params.modManager.type);
-    PGGlobals::setPGMM(&pgmm);
-    auto pgd = PGDirectory(&bg, params.output.dir);
-    PGGlobals::setPGD(&pgd);
-    auto pgd3d = PGD3D();
-    PGGlobals::setPGD3D(&pgd3d);
+    const PGRun::Session session(params);
 
     // Create progress dialog object.
     auto* progressWindow = new ProgressWindow(); // NOLINT(cppcoreguidelines-owning-memory)
@@ -200,13 +178,12 @@ void mainRunner(ParallaxGenCLIArgs& args,
     const auto startTime = std::chrono::high_resolution_clock::now();
     long long timeTaken = 0;
 
-    // Dispatch the pre-generation task. isPrepared is declared before the queue so that it outlives the worker thread
+    // Dispatch the pre-generation task. isPatched is declared before the queue so that it outlives the worker thread
     // that sets it.
-    std::atomic<bool> isPrepared = false;
+    std::atomic<bool> isPatched = false;
     TaskQueue backgroundRunners;
-    backgroundRunners.queueTask([&args, &params, &updateOutput, &exePath, &progressWindow, &progress, &isPrepared] {
-        isPrepared = PGRun::prepare(args.run, params, updateOutput, exePath, progress);
-        if (!isPrepared) {
+    backgroundRunners.queueTask([&args, &params, &updateOutput, &exePath, &progressWindow, &progress, &isPatched] {
+        if (!PGRun::prepare(args.run, params, updateOutput, exePath, progress)) {
             // The preparation has reported why it stopped. Nothing is patched, and the output is left alone.
             auto* const progressWindowPtr = progressWindow;
             progressWindow->CallAfter([progressWindowPtr] { progressWindowPtr->EndModal(wxID_OK); });
@@ -217,7 +194,7 @@ void mainRunner(ParallaxGenCLIArgs& args,
         // messages from a previous patch run while keeping preparation-phase messages.
         PGPatcherGlobals::wxLoggerSink()->markRunStart();
 
-        PGRun::patch(args.run, params, exePath, progress);
+        isPatched = PGRun::patch(args.run, params, exePath, progress);
         auto* const progressWindowPtr = progressWindow;
         progressWindow->CallAfter([progressWindowPtr] { progressWindowPtr->EndModal(wxID_OK); });
     });
@@ -229,7 +206,7 @@ void mainRunner(ParallaxGenCLIArgs& args,
     ExceptionHandler::throwExceptionOnMainThread();
     backgroundRunners.waitForCompletion();
 
-    if (!isPrepared) {
+    if (!isPatched) {
         // There is no finished run to show.
         return;
     }
@@ -247,9 +224,9 @@ void mainRunner(ParallaxGenCLIArgs& args,
         const auto startTime = std::chrono::high_resolution_clock::now();
 
         // Return code RETRY means we redo the patching process.
-        backgroundRunners.queueTask([&args, &params, &exePath, &progressWindow, &progress] {
+        backgroundRunners.queueTask([&args, &params, &exePath, &progressWindow, &progress, &isPatched] {
             PGPatcherGlobals::wxLoggerSink()->resetToRunStart();
-            PGRun::patch(args.run, params, exePath, progress);
+            isPatched = PGRun::patch(args.run, params, exePath, progress);
             auto* const progressWindowPtr = progressWindow;
             progressWindow->CallAfter([progressWindowPtr] { progressWindowPtr->EndModal(wxID_OK); });
         });
@@ -260,6 +237,9 @@ void mainRunner(ParallaxGenCLIArgs& args,
         // Verify tasks are finished.
         ExceptionHandler::throwExceptionOnMainThread();
         backgroundRunners.waitForCompletion();
+
+        if (!isPatched)
+            return;
 
         const auto endTime = std::chrono::high_resolution_clock::now();
         timeTaken = std::chrono::duration_cast<std::chrono::seconds>(endTime - startTime).count();

@@ -68,15 +68,20 @@ stepProgressCallback(PGRunProgress& progress)
     };
 }
 
-void addFileToZip(mz_zip_archive& zip,
-                  const std::filesystem::path& filePath,
-                  const std::filesystem::path& zipPath)
+[[nodiscard]] bool addFileToZip(mz_zip_archive& zip,
+                                const std::filesystem::path& filePath,
+                                const std::filesystem::path& zipPath)
 {
     // Ignore Zip file itself.
     if (filePath == zipPath)
-        return;
+        return true;
 
-    std::vector<std::byte> buffer = FileUtil::fileBytes(filePath);
+    // A file that cannot be read has no bytes.
+    const std::vector<std::byte> buffer = FileUtil::fileBytes(filePath);
+    if (buffer.size() != std::filesystem::file_size(filePath)) {
+        Logger::critical(L"Error reading file for output zip: {}", filePath.wstring());
+        return false;
+    }
 
     const std::filesystem::path relativePath = filePath.lexically_relative(PGGlobals::pgd()->generatedPath());
 
@@ -93,12 +98,19 @@ void addFileToZip(mz_zip_archive& zip,
     // Add file to Zip.
     if (!mz_zip_writer_add_mem(&zip, relativeFilePathUTF8.c_str(), buffer.data(), buffer.size(), MZ_NO_COMPRESSION)) {
         Logger::critical("Error creating output zip file");
-        return;
+        return false;
     }
+
+    return true;
 }
 
-void zipDirectory(const std::filesystem::path& dirPath,
-                  const std::filesystem::path& zipPath)
+/**
+ * @brief Zips a folder, without leaving an incomplete archive behind when it fails.
+ *
+ * @return true only when the archive holds every file and was written completely
+ */
+[[nodiscard]] bool zipDirectory(const std::filesystem::path& dirPath,
+                                const std::filesystem::path& zipPath)
 {
     mz_zip_archive zip;
 
@@ -116,21 +128,34 @@ void zipDirectory(const std::filesystem::path& dirPath,
     const std::string zipPathString(zipPathUTF8.begin(), zipPathUTF8.end());
     if (!mz_zip_writer_init_file(&zip, zipPathString.c_str(), 0)) {
         Logger::critical(L"Error creating Zip file: {}", zipPath.wstring());
-        return;
+        return false;
     }
+    std::unique_ptr<mz_zip_archive, decltype(&mz_zip_writer_end)> zipCloser(&zip, &mz_zip_writer_end);
 
     // Add each file in directory to Zip.
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(dirPath))
-        if (std::filesystem::is_regular_file(entry.path()))
-            addFileToZip(zip, entry.path(), zipPath);
-
-    // Finalize Zip.
-    if (!mz_zip_writer_finalize_archive(&zip)) {
-        Logger::critical(L"Error finalizing Zip archive: {}", zipPath.wstring());
-        return;
+    bool isComplete = true;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dirPath)) {
+        if (std::filesystem::is_regular_file(entry.path()) && !addFileToZip(zip, entry.path(), zipPath)) {
+            isComplete = false;
+            break;
+        }
     }
 
-    mz_zip_writer_end(&zip);
+    // Finalize Zip. Closing it writes what is still buffered, which can fail as well.
+    if (isComplete) {
+        isComplete = mz_zip_writer_finalize_archive(&zip) != MZ_FALSE;
+        isComplete = mz_zip_writer_end(zipCloser.release()) != MZ_FALSE && isComplete;
+        if (!isComplete)
+            Logger::critical(L"Error finalizing Zip archive: {}", zipPath.wstring());
+    }
+    zipCloser.reset();
+
+    if (!isComplete) {
+        std::error_code ec;
+        std::filesystem::remove(zipPath, ec);
+    }
+
+    return isComplete;
 }
 
 void deployDynamicCubemapFile(const std::filesystem::path& outputDir,
@@ -259,6 +284,23 @@ uint64_t computePluginFingerprint(const BethesdaGame& bg,
 }
 
 } // namespace
+
+PGRun::Session::Session(const PGParams& params,
+                        const std::filesystem::path& appDataDir,
+                        const std::filesystem::path& documentsDir)
+    : m_bg(params.game.type,
+           params.game.dir,
+           appDataDir,
+           documentsDir)
+    , m_pgmm(params.modManager.type)
+    , m_pgd(&m_bg,
+            params.output.dir)
+{
+    PGGlobals::setBG(&m_bg);
+    PGGlobals::setPGMM(&m_pgmm);
+    PGGlobals::setPGD(&m_pgd);
+    PGGlobals::setPGD3D(&m_pgd3d);
+}
 
 bool PGRun::prepare(const Options& options,
                     const PGParams& params,
@@ -459,6 +501,7 @@ bool PGRun::prepare(const Options& options,
                      "one PGPatcher runs under");
     }
     std::unique_ptr<MO2DataFolder> mo2View;
+    bool didPopulateMods = true;
     TaskQueue modManagerInit;
 
     if (isMO2Configured) {
@@ -468,7 +511,7 @@ bool PGRun::prepare(const Options& options,
             return false;
         }
 
-        const auto populateMO2 = [&pgmm, &params, &bg, &mo2View, isConfiguredTheFileMaps] {
+        const auto populateMO2 = [&pgmm, &params, &bg, &mo2View, &didPopulateMods, isConfiguredTheFileMaps] {
             mo2View = std::make_unique<MO2DataFolder>(
                 MO2DataFolder::read(params.modManager.mo2InstanceDir,
                                     bg->gameDataPath(),
@@ -477,7 +520,7 @@ bool PGRun::prepare(const Options& options,
                                         .shouldMultithread = params.processing.multithread,
                                         .shouldListDataFolder = isConfiguredTheFileMaps,
                                     }));
-            pgmm->populateModFileMapMO2(*mo2View, params.output.dir);
+            didPopulateMods = pgmm->populateModFileMapMO2(*mo2View, params.output.dir);
         };
         if (params.processing.multithread)
             modManagerInit.queueTask(populateMO2);
@@ -677,7 +720,7 @@ bool PGRun::prepare(const Options& options,
     // Mods required for map files.
     modManagerInit.waitForCompletion();
     modManagerInit.shutdown();
-    if (ExceptionHandler::hasException())
+    if (ExceptionHandler::hasException() || !didPopulateMods)
         return false;
 
     progress.setStepProgress(10, numPreparingSteps, false);
@@ -728,7 +771,7 @@ bool PGRun::prepare(const Options& options,
     return true;
 }
 
-void PGRun::patch(const Options& options,
+bool PGRun::patch(const Options& options,
                   const PGParams& params,
                   const std::filesystem::path& exePath,
                   PGRunProgress& progress)
@@ -737,7 +780,7 @@ void PGRun::patch(const Options& options,
 
     if (ExceptionHandler::hasException()) {
         // A preparation thread failed: nothing is patched and the previous output stays as it is.
-        return;
+        return false;
     }
 
     // Make sure the state is clean for the patch.
@@ -757,10 +800,11 @@ void PGRun::patch(const Options& options,
     // We delete after pluginInit is done because we need to make sure it had a chance to read the old plugin.
     if (PGRunCache::hasPreviousRun()) {
         // Updating a previous output: meshes and textures are kept and pruned per mesh during patching.
-        PGPatcher::deleteOutputDir(true, true);
+        if (!PGPatcher::deleteOutputDir(true, true))
+            return false;
         PGRunCache::snapshotOutputDirectory();
-    } else {
-        PGPatcher::deleteOutputDir();
+    } else if (!PGPatcher::deleteOutputDir()) {
+        return false;
     }
 
     if (params.shaderPatcher.isComplexMaterialEnabled && !options.disableDynCubemap) {
@@ -826,7 +870,7 @@ void PGRun::patch(const Options& options,
     if (ExceptionHandler::hasException()) {
         // A failed patch pass saves no plugin and is not recorded as a complete run; the main thread reports the
         // exception once the dialog closes.
-        return;
+        return false;
     }
 
     // Check for empty output. Record overrides count: a run whose only changes are OBND overrides writes no file but
@@ -835,7 +879,7 @@ void PGRun::patch(const Options& options,
         // Output is empty, there is no previous output to update anymore.
         PGRunCache::discard();
         Logger::warn("Output directory is empty. No files were generated.");
-        return;
+        return true;
     }
 
     //
@@ -932,8 +976,9 @@ void PGRun::patch(const Options& options,
 
         Logger::info("Creating output Zip archive");
         const auto zipPath = params.output.dir / "PGPatcher_Output.zip";
-        zipDirectory(params.output.dir, zipPath);
-        PGPatcher::deleteOutputDir(false);
+        // The loose files are the only output until the archive is complete.
+        if (!zipDirectory(params.output.dir, zipPath) || !PGPatcher::deleteOutputDir(false))
+            return false;
 
         progress.setStepProgress(5, numFinalizingSteps, false);
         //
@@ -942,6 +987,7 @@ void PGRun::patch(const Options& options,
     }
 
     progress.setMainProgress(6, numTotalSteps);
+    return true;
 }
 
 void PGRun::initLogger(const std::filesystem::path& logPath,
@@ -949,19 +995,12 @@ void PGRun::initLogger(const std::filesystem::path& logPath,
                        bool enableTrace,
                        const std::vector<spdlog::sink_ptr>& extraSinks)
 {
-    // Delete old logs.
-    if (std::filesystem::exists(logPath.parent_path())) {
-        try {
-            // Only delete files that are .log and start with ParallaxGen.
-            for (const auto& entry : std::filesystem::directory_iterator(logPath.parent_path())) {
-                if (entry.is_regular_file() && entry.path().extension() == ".log"
-                    && entry.path().filename().wstring().starts_with(L"PGPatcher")) {
-                    std::filesystem::remove(entry.path());
-                }
-            }
-        } catch (const std::filesystem::filesystem_error& e) {
-            std::cerr << "Failed to delete old logs: " << e.what() << "\n";
-        }
+    // Delete the old logs, which are the files the sink below rotates through.
+    for (unsigned i = 0; i <= maxLogFiles; i++) {
+        std::error_code ec;
+        std::filesystem::remove(spdlog::sinks::rotating_file_sink_mt::calc_filename(logPath.native(), i), ec);
+        if (ec)
+            std::cerr << "Failed to delete old log: " << ec.message() << "\n";
     }
 
     // Create loggers.

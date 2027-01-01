@@ -6,6 +6,7 @@
 #include "pgutil/PGNIFUtil.hpp"
 #include "pgutil/PGTypes.hpp"
 #include "util/Logger.hpp"
+#include "util/StringUtil.hpp"
 
 #include "BasicTypes.hpp"
 #include "Geometry.hpp"
@@ -424,8 +425,9 @@ auto PGMeshPermutationTracker::saveMeshes(const bool& shouldUpdateBounds,
 
     const auto serialized = serializeMeshes(shouldUpdateBounds, shouldComputeObjectBounds);
     if (serialized.size() != m_outputMeshes.size()) {
-        // A mesh could not be serialized, which is logged.
-        return { };
+        // The log names the mesh.
+        throw std::runtime_error("Unable to serialize the output of mesh: "
+                                 + StringUtil::utf16toUTF8(m_origMeshPath.wstring()));
     }
 
     std::vector<MeshResult> output;

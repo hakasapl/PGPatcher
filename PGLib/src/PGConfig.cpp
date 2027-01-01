@@ -101,15 +101,16 @@ auto PGConfig::defaultParams() -> PGParams
     return params;
 }
 
-void PGConfig::loadConfig()
+bool PGConfig::loadConfig(std::string* error)
 {
     bool loadedConfig = false;
+    std::string loadError = "the file does not exist";
     if (std::filesystem::exists(userConfigFile())) {
         // Don't load a config that doesn't exist.
         Logger::debug(L"Loading PGPatcher Config: {}", userConfigFile().wstring());
 
         nlohmann::json j;
-        if (parseJSON(FileUtil::fileBytes(userConfigFile()), j)) {
+        if (parseJSON(FileUtil::fileBytes(userConfigFile()), j, loadError)) {
             if (!j.empty()) {
                 PGParams::replaceForwardSlashes(j);
                 addConfigJSON(j);
@@ -120,8 +121,13 @@ void PGConfig::loadConfig()
         }
     }
 
-    if (!loadedConfig)
+    if (!loadedConfig) {
         m_params = defaultParams();
+        if (error)
+            *error = loadError;
+    }
+
+    return loadedConfig;
 }
 
 void PGConfig::addConfigJSON(const nlohmann::json& j)
@@ -139,12 +145,20 @@ void PGConfig::addConfigJSON(const nlohmann::json& j)
 }
 
 bool PGConfig::parseJSON(const std::vector<std::byte>& bytes,
-                         nlohmann::json& j)
+                         nlohmann::json& j,
+                         std::string& error)
 {
+    if (bytes.empty()) {
+        error = "the file is empty or cannot be read";
+        j = { };
+        return false;
+    }
+
     // Parse JSON.
     try {
         j = nlohmann::json::parse(bytes);
-    } catch (...) {
+    } catch (const nlohmann::json::exception& e) {
+        error = e.what();
         j = { };
         return false;
     }
@@ -218,6 +232,22 @@ bool PGConfig::validateParams(const PGParams& rawParams,
             addError(error.key);
 
     return errors.empty();
+}
+
+bool PGConfig::prepareRunParams(PGParams& params,
+                                std::vector<std::string>& errors,
+                                const std::filesystem::path& appDataPath)
+{
+    // The DynDOLOD files are only generated for PBR. The launcher turns the option off without the TruePBR patcher; a
+    // run without the launcher reads the config as it is.
+    if (!params.shaderPatcher.isTruePBREnabled)
+        params.processing.isPGLiteMode = false;
+
+    // Paths in the config may be relative to the PGPatcher.exe folder: the config keeps them as typed, the run uses
+    // the resolved paths.
+    resolveRelativePaths(params);
+
+    return validateParams(params, errors, appDataPath);
 }
 
 nlohmann::json PGConfig::userConfigJSON() const

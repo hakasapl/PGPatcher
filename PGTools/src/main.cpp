@@ -2,11 +2,9 @@
 #include "PGD3D.hpp"
 #include "PGDirectory.hpp"
 #include "PGGlobals.hpp"
-#include "PGModManager.hpp"
 #include "PGPatcher.hpp"
 #include "PGRun.hpp"
 #include "PGTranslation.hpp"
-#include "common/BethesdaGame.hpp"
 #include "patchers/PatcherMeshGlobalParticleLightsToLP.hpp"
 #include "patchers/PatcherMeshPostFixSSS.hpp"
 #include "patchers/PatcherMeshPostHairFlowMap.hpp"
@@ -311,13 +309,7 @@ bool runGenDiffBlocks(const PGToolsCLIArgs::GenDiffBlocks& args)
     return numFailed == 0;
 }
 
-/**
- * @brief Runs the parsed command
- *
- * @param args Parsed arguments
- * @return Exit code of the process
- */
-// Step progress is left to the task trackers' own log lines
+/// @brief Logs the steps of a run. Their progress is left to the task trackers' own log lines.
 class LogRunProgress : public PGRunProgress {
 public:
     void setMainLabel(const std::string& key) override
@@ -344,6 +336,13 @@ public:
     }
 };
 
+/**
+ * @brief Runs PGPatcher with its saved settings.
+ *
+ * @param args Parsed arguments
+ * @param exePath Folder of pgtools
+ * @return Exit code of the process
+ */
 int runPatcher(const PGToolsCLIArgs& args,
                const std::filesystem::path& exePath)
 {
@@ -351,19 +350,26 @@ int runPatcher(const PGToolsCLIArgs& args,
     PGConfig::loadStatics(exePath,
                           run.cfgDir.empty() ? std::filesystem::path() : std::filesystem::absolute(run.cfgDir));
     auto pgc = PGConfig();
-    pgc.loadConfig();
+    // A run without the launcher must not fall back to settings nobody has seen.
+    std::string configError;
+    bool isConfigLoaded = false;
+    try {
+        isConfigLoaded = pgc.loadConfig(&configError);
+    } catch (const std::exception& e) {
+        configError = e.what();
+    }
+    if (!isConfigLoaded) {
+        std::cerr << "Failed to load settings file " << StringUtil::utf16toUTF8(PGConfig::userConfigFile().wstring())
+                  << ": " << configError << "\n";
+        return 1;
+    }
     PGTranslation::init(exePath / "translations", pgc.uiLanguage());
 
     auto params = pgc.params();
-    // The DynDOLOD files are only generated for PBR
-    if (!params.shaderPatcher.isTruePBREnabled)
-        params.processing.isPGLiteMode = false;
-    PGConfig::resolveRelativePaths(params);
-
     std::vector<std::string> errors;
     const auto appDataDir = run.appDataDir.empty() ? run.appDataDir : std::filesystem::absolute(run.appDataDir);
     const auto documentsDir = run.documentsDir.empty() ? run.documentsDir : std::filesystem::absolute(run.documentsDir);
-    if (!PGConfig::validateParams(params, errors, appDataDir)) {
+    if (!PGConfig::prepareRunParams(params, errors, appDataDir)) {
         std::cerr << "Configuration is invalid:\n";
         for (const auto& error : errors)
             std::cerr << "- " << error << "\n";
@@ -376,23 +382,15 @@ int runPatcher(const PGToolsCLIArgs& args,
                       params.processing.enableTraceLogging || args.verbosity >= 2);
     Logger::info("Welcome to PGPatcher version {}!", PG_FULL_VERSION);
 
-    auto bg = BethesdaGame(params.game.type, params.game.dir, appDataDir, documentsDir);
-    PGGlobals::setBG(&bg);
-    auto pgmm = PGModManager(params.modManager.type);
-    PGGlobals::setPGMM(&pgmm);
-    auto pgd = PGDirectory(&bg, params.output.dir);
-    PGGlobals::setPGD(&pgd);
-    auto pgd3d = PGD3D();
-    PGGlobals::setPGD3D(&pgd3d);
+    const PGRun::Session session(params, appDataDir, documentsDir);
 
     const auto startTime = std::chrono::high_resolution_clock::now();
     LogRunProgress progress;
-    if (!PGRun::prepare(run.options, params, run.update, exePath, progress))
+    if (!PGRun::prepare(run.options, params, run.update, exePath, progress)
+        || !PGRun::patch(run.options, params, exePath, progress)) {
+        Logger::error("PGPatcher did not complete");
         return 1;
-
-    PGRun::patch(run.options, params, exePath, progress);
-    if (ExceptionHandler::hasException())
-        return 1;
+    }
 
     const auto timeTaken
         = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::high_resolution_clock::now() - startTime);
@@ -400,6 +398,12 @@ int runPatcher(const PGToolsCLIArgs& args,
     return 0;
 }
 
+/**
+ * @brief Runs the parsed command
+ *
+ * @param args Parsed arguments
+ * @return Exit code of the process
+ */
 int mainRunner(PGToolsCLIArgs& args)
 {
     // Welcome Message.
@@ -460,7 +464,8 @@ int mainRunner(PGToolsCLIArgs& args)
         }
 
         // Delete existing output.
-        PGPatcher::deleteOutputDir();
+        if (!PGPatcher::deleteOutputDir())
+            return 1;
 
         // Init file map.
         pgd.populateFileMap(false);
@@ -620,6 +625,10 @@ void addArguments(CLI::App& app,
     auto& run = args.run;
     run.subCommand = app.add_subcommand(
         "run", "Run PGPatcher over the load order with its saved settings, without its user interface");
+    run.subCommand->footer(
+        "Relative paths inside settings.json are relative to the folder of pgtools, also with --cfg.\n"
+        "Exits with 0 when the run completed, also when there was nothing to patch, and with another "
+        "code when it did not.");
     run.subCommand->add_option(
         "--cfg", run.cfgDir, "Folder of settings.json and modrules.json (default: cfg beside pgtools)");
     run.subCommand->add_option("--log", run.logDir, "Folder of PGPatcher.log (default: log beside pgtools)");

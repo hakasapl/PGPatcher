@@ -101,8 +101,13 @@ public:
     /**
      * @brief Loads the user config (settings.json). The params fall back to defaultParams() when the file is missing
      * or cannot be parsed
+     *
+     * @param error Receives why the params fell back, if given
+     * @return true the file was loaded
+     * @return false the params are the default ones
+     * @throws nlohmann::json::exception if a setting has the wrong type
      */
-    void loadConfig();
+    bool loadConfig(std::string* error = nullptr);
 
     /**
      * @brief Get the current Params
@@ -154,6 +159,20 @@ public:
                                              const std::filesystem::path& appDataPath = { });
 
     /**
+     * @brief Turns the saved params into the ones of a run, in place: drops the options that do not apply, resolves
+     * the relative paths and validates the result
+     *
+     * @param params Params as stored in the config
+     * @param errors Error messages (UTF-8)
+     * @param appDataPath Folder of the game's plugins.txt, the system's when empty
+     * @return true the params can be run
+     * @return false validation errors
+     */
+    [[nodiscard]] static bool prepareRunParams(PGParams& params,
+                                               std::vector<std::string>& errors,
+                                               const std::filesystem::path& appDataPath = { });
+
+    /**
      * @brief Get the Default Params object
      *
      * @return PGParams default params
@@ -188,11 +207,13 @@ private:
      *
      * @param bytes Bytes to parse
      * @param j parsed JSON object
+     * @param error Why the bytes could not be parsed
      * @return true no json errors
      * @return false unable to parse
      */
     static bool parseJSON(const std::vector<std::byte>& bytes,
-                          nlohmann::json& j);
+                          nlohmann::json& j,
+                          std::string& error);
 
     /**
      * @brief Adds a JSON config to the current config

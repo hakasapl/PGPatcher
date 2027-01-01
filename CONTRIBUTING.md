@@ -139,4 +139,4 @@ This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplica
 
 ### PGTools
 
-`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`.
+`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`. Its arguments and exit codes are in [PGTools/README.md](PGTools/README.md).

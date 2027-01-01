@@ -209,9 +209,11 @@ public:
      * @param preOutput when true, the previous output zip is deleted as well
      * @param shouldKeepIncrementalOutput when true, the meshes, textures and calientetools folders and the update cache
      * are kept so the previous output can be updated incrementally
+     * @return false when the directory was rejected or could not be cleaned, after logging why; nothing may be written
+     * to it then
      */
-    static void deleteOutputDir(const bool& preOutput = true,
-                                const bool& shouldKeepIncrementalOutput = false);
+    [[nodiscard]] static bool deleteOutputDir(const bool& preOutput = true,
+                                              const bool& shouldKeepIncrementalOutput = false);
 
     /**
      * @brief Checks whether the output directory holds no files other than meta.ini and the update cache
