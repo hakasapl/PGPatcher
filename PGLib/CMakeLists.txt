@@ -65,3 +65,13 @@ target_include_directories(${LIBRARY_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/s
 
 # include and link mutagen wrapper output
 add_dependencies(${LIBRARY_NAME} PGMutagenWrapper)
+
+#
+# Run data, read from beside the executable (PGRun)
+#
+add_custom_target(${LIBRARY_NAME}_data ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/PGPatcher/assets ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/translations ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/translations
+    VERBATIM
+)
+add_dependencies(${LIBRARY_NAME} ${LIBRARY_NAME}_data)

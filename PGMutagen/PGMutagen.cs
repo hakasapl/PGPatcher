@@ -312,6 +312,7 @@ public class PGMutagen
             catch (Exception ex)
             {
                 MessageHandler.Log("Failed to build plugin environment. This is usually due to a bad plugin in your load order. Message: " + ex.Message, 5);
+                throw;
             }
         }
         catch (Exception ex)

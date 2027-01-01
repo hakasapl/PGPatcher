@@ -375,7 +375,7 @@ void PGModManager::populateModFileMapVortex(const std::filesystem::path& deploym
             ++it;
 }
 
-void PGModManager::populateModFileMapMO2(const std::filesystem::path& instanceDir,
+bool PGModManager::populateModFileMapMO2(const std::filesystem::path& instanceDir,
                                          const std::filesystem::path& outputDir)
 {
     // Required file is modlist.txt in the profile folder.
@@ -411,7 +411,7 @@ void PGModManager::populateModFileMapMO2(const std::filesystem::path& instanceDi
             Logger::debug(L"Mod directory from modlist.txt does not exist: {}", curModDir.wstring());
             Logger::critical("modlist.txt from MO2 does not reflect the contents of the mods folder. This should not "
                              "happen unless MO2 is in a corrupt state.");
-            return;
+            return false;
         }
 
         // Check if mod dir is output dir. The output dir may not exist yet, which is the one error that is ignored; any
@@ -426,7 +426,7 @@ void PGModManager::populateModFileMapMO2(const std::filesystem::path& instanceDi
         if (isOutputDir) {
             Logger::critical(L"If outputting to MO2 you must disable the mod {} first to prevent issues with MO2 VFS",
                              mod);
-            return;
+            return false;
         }
 
         foundOneMod = true;
@@ -514,11 +514,13 @@ void PGModManager::populateModFileMapMO2(const std::filesystem::path& instanceDi
 
     if (!foundOneMod) {
         Logger::critical(L"MO2 modlist.txt was empty, no mods found");
-        return;
+        return false;
     }
+
+    return true;
 }
 
-void PGModManager::populateModFileMapMO2(const MO2DataFolder& view,
+bool PGModManager::populateModFileMapMO2(const MO2DataFolder& view,
                                          const std::filesystem::path& outputDir)
 {
     Logger::info("Populating mods from Mod Organizer 2");
@@ -546,7 +548,7 @@ void PGModManager::populateModFileMapMO2(const MO2DataFolder& view,
         if (isOutputDir) {
             Logger::critical(L"If outputting to MO2 you must disable the mod {} first to prevent issues with MO2 VFS",
                              source.name);
-            return;
+            return false;
         }
 
         didFindMod = true;
@@ -609,8 +611,12 @@ void PGModManager::populateModFileMapMO2(const MO2DataFolder& view,
         else
             ++it;
 
-    if (!didFindMod)
+    if (!didFindMod) {
         Logger::critical(L"MO2 modlist.txt lists no enabled mod with a folder, no mods found");
+        return false;
+    }
+
+    return true;
 }
 
 std::vector<std::wstring> PGModManager::mo2EnabledMods(const std::filesystem::path& modListFile)

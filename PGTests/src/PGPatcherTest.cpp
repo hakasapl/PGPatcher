@@ -653,14 +653,14 @@ TEST_F(PGPatcherTest,
 
     // A file PGPatcher did not create stops the cleanup.
     TestUtil::writeFile(outDir() / L"readme.txt", "mine");
-    PGPatcher::deleteOutputDir(true, false);
+    EXPECT_FALSE(PGPatcher::deleteOutputDir(true, false));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "Output directory has non-PGPatcher related files"));
     EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
     EXPECT_TRUE(std::filesystem::exists(outDir() / L"PG_1.esp"));
     std::filesystem::remove(outDir() / L"readme.txt");
 
     // Keeping the incremental output keeps meshes, textures and the cache, and deletes the plugins and the diff.
-    PGPatcher::deleteOutputDir(false, true);
+    EXPECT_TRUE(PGPatcher::deleteOutputDir(false, true));
     EXPECT_TRUE(std::filesystem::exists(outDir() / stonePath));
     EXPECT_TRUE(std::filesystem::exists(outDir() / L"textures\\pgtest\\stone_m.dds"));
     EXPECT_TRUE(std::filesystem::exists(outDir() / PGRunCache::s_cacheFilename));
@@ -672,7 +672,7 @@ TEST_F(PGPatcherTest,
     EXPECT_FALSE(PGPatcher::isOutputEmpty());
 
     // A full cleanup before a run leaves only the mod manager metadata.
-    PGPatcher::deleteOutputDir(true, false);
+    EXPECT_TRUE(PGPatcher::deleteOutputDir(true, false));
     EXPECT_FALSE(std::filesystem::exists(outDir() / L"meshes"));
     EXPECT_FALSE(std::filesystem::exists(outDir() / L"textures"));
     EXPECT_FALSE(std::filesystem::exists(outDir() / PGRunCache::s_cacheFilename));
@@ -683,7 +683,7 @@ TEST_F(PGPatcherTest,
     // A missing output directory is empty and needs no cleanup.
     std::filesystem::remove_all(outDir());
     EXPECT_TRUE(PGPatcher::isOutputEmpty());
-    EXPECT_NO_THROW(PGPatcher::deleteOutputDir(true, false));
+    EXPECT_TRUE(PGPatcher::deleteOutputDir(true, false));
 }
 
 TEST_F(PGPatcherTest,
@@ -704,10 +704,10 @@ TEST_F(PGPatcherTest,
         PGRunCache::beginRun();
         EXPECT_EQ(PGRunCache::hasPreviousRun(), isUpdate);
         if (PGRunCache::hasPreviousRun()) {
-            PGPatcher::deleteOutputDir(true, true);
+            EXPECT_TRUE(PGPatcher::deleteOutputDir(true, true));
             PGRunCache::snapshotOutputDirectory();
         } else {
-            PGPatcher::deleteOutputDir();
+            EXPECT_TRUE(PGPatcher::deleteOutputDir());
         }
         PGPatcher::patchMeshes(false, true);
         PGPatcher::patchTextures(false);

@@ -318,7 +318,7 @@ TEST(PGModManagerTest,
     std::filesystem::create_directories(mo2.outputDir());
 
     PGModManager pgmm(ModManagerType::ModOrganizer2);
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
 
     ASSERT_EQ(pgmm.mods().size(), 2U);
     const auto modA = pgmm.mod(L"ModA");
@@ -350,7 +350,7 @@ TEST(PGModManagerTest,
 
     // Repopulating keeps the known mods and forgets the ones that left the list.
     mo2.writeModlist("+ModB\n");
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     EXPECT_EQ(pgmm.mods().size(), 1U);
     EXPECT_EQ(pgmm.mod(L"ModB"), modB);
     EXPECT_EQ(modB->modManagerOrder, 0);
@@ -394,12 +394,12 @@ TEST(PGModManagerTest,
     std::filesystem::create_directories(mo2.outputDir());
 
     PGModManager walked(ModManagerType::ModOrganizer2);
-    walked.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(walked.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
 
     const auto view = MO2DataFolder::read(
         mo2.instanceDir(), mo2.dataDir(), { .foldersToMap = PGGlobals::s_foldersToMap, .shouldMultithread = true });
     PGModManager viewed(ModManagerType::ModOrganizer2);
-    viewed.populateModFileMapMO2(view, mo2.outputDir());
+    EXPECT_TRUE(viewed.populateModFileMapMO2(view, mo2.outputDir()));
     EXPECT_EQ(viewed.stagingLocation(), mo2.modsDir());
 
     // The same mods with the same order and folder.
@@ -609,20 +609,21 @@ TEST(PGModManagerTest,
     mo2.addModFile(L"ViewOutput", L"meshes\\o.nif");
     mo2.addModFile(L"Other", L"meshes\\x.nif");
     PGModManager pgmm(ModManagerType::ModOrganizer2);
-    pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options),
-                               mo2.modsDir() / L"ViewOutput");
+    EXPECT_FALSE(pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options),
+                                            mo2.modsDir() / L"ViewOutput"));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "you must disable the mod ViewOutput first"));
     EXPECT_EQ(pgmm.modByFile(L"meshes\\x.nif"), nullptr);
 
     // An output folder that does not exist yet is fine.
-    pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options),
-                               mo2.outputDir() / L"not yet created");
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options),
+                                           mo2.outputDir() / L"not yet created"));
     EXPECT_EQ(pgmm.modByFile(L"meshes\\o.nif"), pgmm.mod(L"ViewOutput"));
     EXPECT_EQ(pgmm.modByFile(L"meshes\\x.nif"), pgmm.mod(L"Other"));
 
     // A list without any mod.
     mo2.writeModlist("# nothing\n-Disabled\n");
-    pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options), mo2.outputDir());
+    EXPECT_FALSE(
+        pgmm.populateModFileMapMO2(MO2DataFolder::read(mo2.instanceDir(), mo2.dataDir(), options), mo2.outputDir()));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "no enabled mod with a folder"));
     EXPECT_TRUE(pgmm.mods().empty());
 }
@@ -686,30 +687,30 @@ TEST(PGModManagerTest,
     PGModManager pgmm(ModManagerType::ModOrganizer2);
 
     // No modlist.txt yet.
-    EXPECT_THROW(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()), std::runtime_error);
+    EXPECT_THROW(std::ignore = pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()), std::runtime_error);
     // No modorganizer.ini.
-    EXPECT_THROW(pgmm.populateModFileMapMO2(mo2.modsDir(), mo2.outputDir()), std::runtime_error);
+    EXPECT_THROW(std::ignore = pgmm.populateModFileMapMO2(mo2.modsDir(), mo2.outputDir()), std::runtime_error);
 
     // A mod folder that does not exist is a corrupt MO2 state.
     mo2.writeModlist("+Ghost\n");
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_FALSE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "modlist.txt from MO2 does not reflect the contents"));
     EXPECT_TRUE(pgmm.mods().empty());
 
     // The output folder must not be an enabled mod.
     mo2.writeModlist("+Output\n");
     mo2.addModFile(L"Output", L"meshes\\o.nif");
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.modsDir() / L"Output");
+    EXPECT_FALSE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.modsDir() / L"Output"));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "you must disable the mod Output first"));
 
     // An output folder that does not exist yet is fine.
     mo2.writeModlist("+Output\n");
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir() / L"not yet created");
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir() / L"not yet created"));
     EXPECT_EQ(pgmm.modByFile(L"meshes\\o.nif"), pgmm.mod(L"Output"));
 
     // A list without any mod.
     mo2.writeModlist("# nothing\n-Disabled\n");
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_FALSE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     EXPECT_TRUE(TestLog::contains(spdlog::level::critical, "modlist.txt was empty"));
 }
 
@@ -731,7 +732,7 @@ TEST(PGModManagerTest,
     TestUtil::writeFile(mods / L"Mod\\meshes\\m.nif", "x");
 
     PGModManager pgmm(ModManagerType::ModOrganizer2);
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     EXPECT_EQ(pgmm.stagingLocation(), mods);
     ASSERT_NE(pgmm.mod(L"Mod"), nullptr);
     EXPECT_EQ(pgmm.mod(L"Mod")->folder, mods / L"Mod");
@@ -857,7 +858,7 @@ TEST(PGModManagerTest,
     mo2.addModFile(L"TexMod", L"Tex.bsa");
     mo2.addModFile(L"MeshMod", L"meshes\\loose.nif");
     PGModManager pgmm(ModManagerType::ModOrganizer2);
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
 
     // Without the global directory the archive cannot be resolved.
     PGGlobals::setPGD(nullptr);
@@ -928,7 +929,7 @@ TEST(PGModManagerTest,
         { "Old2", { { "priority", 2 }, { "enabled", true } } },
         { "Hidden", { { "priority", 7 }, { "enabled", true } } },
     });
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     pgmm.mod(L"Old1")->shaders = { PGEnums::ShapeShader::None, PGEnums::ShapeShader::VanillaParallax };
     pgmm.mod(L"Old2")->shaders = { PGEnums::ShapeShader::None };
     pgmm.mod(L"NewPBR")->shaders = { PGEnums::ShapeShader::TruePBR };
@@ -973,7 +974,7 @@ TEST(PGModManagerTest,
         { "Off", { { "priority", 2 }, { "enabled", false } } },
         { "Bottom", { { "priority", 1 }, { "enabled", true } } },
     });
-    pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(pgmm.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     for (const auto* mod : { L"Bottom", L"Off", L"Top" })
         pgmm.mod(mod)->shaders = { PGEnums::ShapeShader::VanillaParallax };
 
@@ -1044,7 +1045,7 @@ TEST(PGModManagerTest,
     mo2.addModFile(L"DisabledByJSON", L"textures\\a\\off_p.dds");
     mo2.addModFile(L"DisabledByJSON", L"textures\\a\\off_p.json");
     PGModManager installed(ModManagerType::ModOrganizer2);
-    installed.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(installed.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     PGGlobals::setPGD(&pgd);
     PGGlobals::setPGMM(&installed);
     pgd.mapFiles({ }, { }, { }, { }, false);
@@ -1053,7 +1054,7 @@ TEST(PGModManagerTest,
 
     // The replay gives a second manager of the same instance exactly what the mapping gave the installed one.
     PGModManager other(ModManagerType::ModOrganizer2);
-    other.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir());
+    EXPECT_TRUE(other.populateModFileMapMO2(mo2.instanceDir(), mo2.outputDir()));
     pgd.attributeMods(other);
     for (const auto* name : { L"Parallax", L"Diffuse", L"PBR", L"Meshes", L"Unmapped", L"DisabledByJSON" }) {
         EXPECT_EQ(other.mod(name)->shaders, installed.mod(name)->shaders) << StringUtil::utf16toUTF8(name);

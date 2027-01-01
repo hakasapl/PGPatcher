@@ -126,14 +126,18 @@ This is the static class housing the patching code for meshes and textures. The 
 
 This is a static class housing the patching code related to plugins. It hooks into `PGMutagen` directly.
 
+#### `PGConfig` and `PGRun`
+
+`PGConfig` loads and saves the user config jsons (`settings.json`, `modrules.json`) and validates them. `PGRun` is a full PGPatcher run over the load order, its preparation and then its patching, reporting its progress through a `PGRunProgress`. Both `PGPatcher.exe` and `pgtools run` drive their runs with it.
+
 ### PGMutagen
 
 PGMutagen implements a C++ wrapper around a .NET static class which interfaces with the [mutagen](https://github.com/Mutagen-Modding/Mutagen) library, which is the only one of its kind that is still maintained, hence the abnormal interop that had to be built. The [DNNE](https://github.com/AaronRobinsonMSFT/DNNE) library is used to provide native exports from the .NET side. Caution must be used with memory transfer here. If memory is created on the .NET side and passed to the C++ side, the C++ side **must release the memory** otherwise a leak can occur. The [flatbuffers](https://github.com/google/flatbuffers) library is used to wrap this memory in a convenient language-agnostic structure.
 
 ### PGPatcher
 
-This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplicating code between this and  `pgtools` - any duplicate code should instead be implemented in the shared library `PGLib`. As PGPatcher is the only application with a full GUI, you will find all the frontend code here as well. The frontend uses [wxWidgets](https://wxwidgets.org/) which implements winforms. `PGPatcher` also contains code relevant to loading/saving user config jsons, and of course the main runner of the application which hooks heavily into `PGLib`.
+This is the main code for `PGPatcher.exe`. Caution must be used to avoid duplicating code between this and  `pgtools` - any duplicate code should instead be implemented in the shared library `PGLib`. As PGPatcher is the only application with a full GUI, you will find all the frontend code here as well. The frontend uses [wxWidgets](https://wxwidgets.org/) which implements winforms. Its main runner shows the launcher, runs `PGRun` behind the progress window and shows the completion dialog.
 
 ### PGTools
 
-`PGTools` is the CLI only companion application to `PGPatcher`. It is far simpler in implementation and simply runs patchers on a set of files.
+`PGTools` is the CLI only companion application to `PGPatcher`. Its `patch` subcommand runs patchers on a set of files; its `run` subcommand is a PGPatcher run without the user interface, from the saved `settings.json` and `modrules.json`. Its arguments and exit codes are in [PGTools/README.md](PGTools/README.md).

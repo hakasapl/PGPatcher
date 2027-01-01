@@ -379,10 +379,11 @@ public:
      *
      * @param instanceDir Path to the MO2 instance directory.
      * @param outputDir Path to the PGPatcher output directory, which must not be an enabled mod.
+     * @return false when the population stopped or found no mod, after logging why; the map is incomplete then.
      * @throws std::runtime_error if modorganizer.ini or modlist.txt does not exist.
      */
-    void populateModFileMapMO2(const std::filesystem::path& instanceDir,
-                               const std::filesystem::path& outputDir);
+    [[nodiscard]] bool populateModFileMapMO2(const std::filesystem::path& instanceDir,
+                                             const std::filesystem::path& outputDir);
 
     /**
      * @brief Populates the mod file map from a view of the instance's data folder (MO2DataFolder) instead of walking
@@ -393,9 +394,10 @@ public:
      *
      * @param view The data folder view of the instance.
      * @param outputDir Path to the PGPatcher output directory, which must not be an enabled mod.
+     * @return false when the population stopped or found no mod, after logging why; the map is incomplete then.
      */
-    void populateModFileMapMO2(const MO2DataFolder& view,
-                               const std::filesystem::path& outputDir);
+    [[nodiscard]] bool populateModFileMapMO2(const MO2DataFolder& view,
+                                             const std::filesystem::path& outputDir);
 
     /**
      * @brief Populates the mod file map from vortex.deployment.json in the given directory. Only files under the
